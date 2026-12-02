@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.3.2
+      - uses: astral-sh/setup-uv@v10.4.0
 
       # The dagster group is not optional here: the tests run Dagster's own
       # graphql_http_endpoint as the oracle of how a request is read, and talk to
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.3.2
+      - uses: astral-sh/setup-uv@v10.4.0
 
       # The tools come from the lock file (the dev group), so CI and a local
       # `uv run` use the same versions. mypy checks tests/ too, and the tests
