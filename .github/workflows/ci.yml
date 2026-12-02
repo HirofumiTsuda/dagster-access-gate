@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes the run of the older one useless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.2
+
+      # The dagster group is not optional here: the tests run Dagster's own
+      # graphql_http_endpoint as the oracle of how a request is read, and talk to
+      # a real dagster-webserver class. The gate itself does not depend on Dagster.
+      # --locked fails when uv.lock does not match pyproject.toml.
+      - run: uv sync --locked --group dagster --group dev
+
+      - run: uv run pytest
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.2
+
+      # The tools come from the lock file (the dev group), so CI and a local
+      # `uv run` use the same versions. mypy checks tests/ too, and the tests
+      # import Dagster, so the dagster group is synced here as well.
+      - run: uv sync --locked --group dagster --group dev
+
+      - run: uv run ruff check .
+
+      - run: uv run ruff format --check .
+
+      - run: uv run mypy src tests
