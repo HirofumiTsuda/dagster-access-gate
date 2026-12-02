@@ -1,0 +1,301 @@
+# Design: dagster-access-gate
+
+Status: draft, 2026-12-01. Nothing here is implemented; the code in `src/` is a sketch that has not been run
+and that was written for enforcement first, so it will change.
+Items marked **open** are not decided. Items marked **unverified** are what is believed but was not tried.
+
+## What it is
+
+A sidecar in front of the Dagster OSS webserver (`dagster-webserver`). The first purpose is to be able to
+say **who ran what**: who launched which run, who stopped it, who turned a schedule on, who reloaded the
+workspace, with what result, as JSON lines.
+
+1. **Audit (the first purpose).** Every action that goes through the webserver is recorded with the verified
+   identity of the user, what it was, what it acted on, and how it ended (including the id of the run that
+   a launch made).
+2. **Access control (optional, later).** In the mode `enforce`, a request is refused when the role of the
+   user is not enough for a mutation in it (RBAC by mutation). The mode is `audit-only` by default: the gate
+   records and does not refuse. The name of the project keeps room for this.
+
+It is delivered as a **Docker image**. Python is how it is written, not what is shipped.
+
+### Not goals
+
+- **Authentication is not owned.** No users, no passwords, no sessions, no login page, no LDAP. Who the
+  user is comes from outside (see "Identity"). The only authentication code is the **verification of a
+  JWT** that someone else issued.
+- Actions that do not go through the webserver. The gate cannot see what the daemon starts (schedules and
+  sensors), the `dagster` CLI, or `kubectl exec`. Runs started by the daemon carry the tags of Dagster
+  itself (`dagster/schedule_name` …), which say *what* started them, not *who*.
+- Scoping by code location or by asset (Dagster+ does that).
+- Changing the Dagster UI (no injection of a user menu: it is brittle, and the CSP gets in the way).
+- Holding any state. The gate has a configuration and a table, and nothing that has to be backed up.
+
+## What counts as an action
+
+What the webserver accepts, read in `dagster_webserver/webserver.py` (main, 2026-12-01):
+
+| Route | What | Audited |
+|---|---|---|
+| `POST /graphql` | any mutation | yes, by the name of each mutation |
+| `GET /graphql` | the query string is executed; **open:** whether a mutation sent so is run | yes, the same way |
+| `POST /report_asset_materialization/{asset_key}`, `/report_asset_check/{asset_key}`, `/report_asset_observation/{asset_key}` | an asset event reported from outside | yes: path, asset key, outcome |
+| `GET /download_debug/{run_id}`, `/logs/{path}`, `/notebook`, `/dagit/notebook` | downloads (a debug file holds the event log of a run, which can be sensitive) | **open:** an option, `download` events |
+| `WebSocket /graphql` | subscriptions (read only; see below) | the connection, not the frames |
+| `/server_info`, `/dagit_info`, static files, the UI | information, assets | no |
+
+## Where it runs
+
+```
+browser ─▶ [proxy / ALB: login] ─▶ [gate :8080] ─▶ [dagster-webserver 127.0.0.1:3000]
+                                       │
+                                       └─ JSON lines on stdout ─▶ Fluent Bit ─▶ ClickHouse
+```
+
+- The webserver listens on the loopback only; the gate is the only way to it (same pod / same ECS task).
+  If the webserver can be reached directly, the gate is bypassed and the audit has holes. This is a
+  requirement of the deployment, not something the gate can check. **open:** how to document it for ECS and
+  for EKS.
+- **One gate per webserver Pod.** The Dagster Helm chart has a place for it: `dagsterWebserver.extraContainers`
+  (and `extraPrependedInitContainers` for native sidecars on Kubernetes 1.29 and later; read in
+  `helm/dagster/values.yaml`, 2026-12-01). With several replicas there are several gates; they hold no
+  state, so nothing is shared (each one caches the public keys on its own). A gate that is a separate
+  Deployment in front of the Service is possible, but the webserver is then reachable by the Pod address,
+  and a NetworkPolicy has to be what keeps the gate in the way: this is why the sidecar is the form.
+- The gate is in the path: when it is down, the UI is down. Said in the README.
+- `GET /health` of the gate answers without authentication (a load balancer's health check carries none).
+
+## Identity
+
+The gate asks one question of a request: **who is this?** The answer is an `Identity` (the subject, an
+email, groups or roles), or nothing. The ways to answer are **sources**, tried in the order configured.
+
+**Only a signed identity is accepted**: a token that someone else issued and that the gate verifies. No
+source believes a plain header (a `trusted-headers` source was left out: its safety rests on the network
+isolation of the gate, which the gate cannot check, and a mistake there is a forged name in the record).
+
+| Source | What it verifies | For |
+|---|---|---|
+| `jwt` | a JWT in a header, with a public key from a JWKS URL or from a file, and the issuers and audiences that are configured | Google IAP, Cloudflare Access, tokens of Cognito/Keycloak/Okta/Entra ID, `Authorization: Bearer` of a machine client |
+| `alb` | `x-amzn-oidc-data`, with the public key of its `kid` and the ARN of the load balancer | AWS ALB with `authenticate-oidc` / `authenticate-cognito` |
+
+What a `jwt` source is told (all in the configuration):
+
+- the header, and whether it has a `Bearer ` prefix;
+- the public keys: a JWKS URL, **or a file** (JWKS or PEM; for a network that cannot reach the URL);
+- the **lists** of accepted issuers and audiences (Entra ID has v1.0 and v2.0 tokens, whose `iss` and `aud`
+  differ; one application can see both. **unverified**, to be checked before it is built);
+- the algorithms, and the clock leeway;
+- the **names of the claims**: the subject, the email, the groups or the roles. IdPs differ (Entra: `oid`,
+  `preferred_username`; Cognito: `cognito:groups`).
+
+Rules, for every source:
+
+- **Nothing verified, no identity.** A header is not believed because it is there.
+- **A request with no identity gets a 401, always** (decided 2026-12-01; there is no option to let it
+  through): an action that cannot be attributed is what the audit exists to prevent, and a request with no
+  identity means that the login in front of the gate is not working. Only `GET /health` is answered
+  without one. The refusal is itself recorded (without a name).
+- JWT: algorithms from an allow list (ES256, RS256 …); `none` and HS* are refused; `iss`, `aud`, `exp` are
+  checked; keys are cached by `kid`, and a `kid` that is unknown does not make the gate fetch keys on
+  every request (rate limited).
+- `alb`: the `signer` of the JWT header must be the configured ARN (the AWS documentation asks for it);
+  the public key is at `https://public-keys.auth.elb.<region>.amazonaws.com/<kid>`; the unsigned legacy
+  headers (`x-amzn-oidc-accesstoken`, `x-amzn-oidc-identity`) are not used; the encoding has padding.
+  The target's security group should accept the load balancer only.
+- The log has the verified `sub` **and** the id of the configured claim (for Entra ID, `oid`: its `sub`
+  is different for each application, so it cannot be joined with another application's log).
+  **unverified:** the behaviour of `sub` and `oid` in Entra ID is from memory.
+
+**Machine clients** (a Prometheus exporter, CI) present a JWT from the IdP (client credentials) with the
+`jwt` source; there is no static service token. **open:** on an ALB with `authenticate-oidc`, a client
+without a session is redirected to the IdP, so a listener rule that forwards a request with an
+`Authorization` header without the authentication action is needed, and the gate then has to verify the
+JWT for certain. **unverified.**
+
+**Groups** matter only for enforcement. Where `groups` comes from depends on the IdP. Cognito's UserInfo
+endpoint does not return `cognito:groups` (community reports, **unverified** against the current
+documentation); the ID token and the access token have it. With the `alb` source, the claims are those of
+UserInfo, so a Cognito pool needs the groups copied to a custom attribute (a Post Authentication Lambda),
+or the `jwt` source on a token that has them. Google IAP's signed header has no groups (it has the email,
+the subject, the domain and the access levels), so on GCP a role comes from the email. Entra ID puts at most
+200 groups in a JWT; past that it puts a marker (`_claim_names` / `_claim_sources`, or `hasgroups`) in place
+of the groups, and the groups have to be read from Microsoft Graph: **a marker is "unknown", not "none"**,
+and app roles are the better source for roles (**unverified** that they have no such limit).
+
+### Settings for the usual places (in the README, not in the code)
+
+| Where | Source | Notes |
+|---|---|---|
+| AWS ALB | `alb` | the ARN of the load balancer; the target accepts the ALB only |
+| Google IAP | `jwt` | header `x-goog-iap-jwt-assertion`; keys `https://www.gstatic.com/iap/verify/public_key-jwk`; issuer `https://cloud.google.com/iap`; the audience depends on the backend (GKE/GCE, Cloud Run, App Engine). Read from Google's documentation |
+| Azure App Service / Container Apps (built-in authentication) | `jwt` | the header `X-MS-TOKEN-AAD-ID-TOKEN`, with the **token store** on; the unsigned `X-MS-CLIENT-PRINCIPAL*` headers are not used |
+| Azure on AKS | `jwt` | oauth2-proxy with the Entra ID provider in front (Application Gateway has no OIDC login: **unverified**) |
+| Cloudflare Access | `jwt` | header `Cf-Access-Jwt-Assertion` (**unverified**) |
+| Cognito, Keycloak, Okta | `jwt` | the ID or access token; the claim for the groups differs |
+| oauth2-proxy | `jwt` | it can pass the ID token in `Authorization` (**unverified**) |
+| a proxy that sends plain headers only (Authelia's forward-auth) | — | put oauth2-proxy, Pomerium or authentik, which can pass a JWT, in front; or see the open question about an opt-in `trusted-headers` |
+| a laptop, a test | `jwt` | `examples/` has a **mock IdP** (signs tokens, serves a JWKS); the tests need one anyway |
+
+## Reading a request
+
+- The query is parsed with **graphql-core, pinned to the range that Dagster needs (`>=3.2,<3.3`)**, so
+  that the gate and the server read a query alike. A difference between two parsers is how a record has a
+  hole in it, and, in `enforce`, how a gate is bypassed.
+- The roots of a mutation are collected through fragments and inline fragments; an alias does not hide
+  one; `operationName` selects the operation; with no name, every operation counts. **The alias of each
+  root field is kept**, because the response is keyed by it (see "Audit log").
+- **Where the server reads the query is what the gate must mirror** (read in `graphql_http_endpoint` of
+  `dagster-io/dagster`, main, 2026-12-01; to be checked against each supported version):
+  `GET` reads the **query string**; `POST` whose `Content-Type` *contains* `application/json` reads the
+  JSON body; one that *contains* `application/graphql` takes the raw body as the query; **any other
+  `POST` reads the query string, not the body**. A gate that looks only at a JSON body misses
+  `POST /graphql?query=mutation{…}` with `Content-Type: text/plain`. So the gate applies the same
+  decision, with the same substring match, and reads with the classes that the server uses (Starlette's
+  `Request`, `QueryParams`, `request.json()`): which of several `query` parameters wins, and duplicate
+  keys in JSON, then agree by construction. **open:** whether the server runs a mutation sent by `GET`.
+- The server does not accept a batch (a list is an error: it calls `.get` on it).
+- What cannot be read (a syntax error, a spread of an undefined fragment, an `operationName` that is not in
+  the document, a body that is not a GraphQL request, a query nested too deep): in `audit-only` it is
+  **passed on and recorded as `unreadable`** with the reason (the server will answer an error); in
+  `enforce` it is refused, for every role.
+- The result of parsing is cached by the text of the query (the UI repeats the same ones). Measured, on
+  this machine: parsing a 1.5 KB query 1.9 ms, a 3.5 KB one 8.7 ms, a cached lookup 0.09 µs. Limits on
+  the size of a body and on the cache are needed (parsing is a way to make the gate work, in any language).
+- **WebSocket:** the webserver speaks the legacy `graphql-ws` subprotocol only. A mutation sent over it
+  is **not executed** on Dagster 1.13.31 (`The subscription field '…' is not defined`; tried against an
+  empty workspace). This rests on graphql-core's behaviour, so an integration test has to watch it.
+  The identity is checked when the connection is opened. **open:** the longest life of a connection
+  (the authentication of an ALB expires), and the idle timeout of the load balancer.
+- In the WebSocket protocol the name of the operation is `operation_name`, not `operationName` as over
+  HTTP: another difference to keep in mind if the frames are ever inspected.
+
+## Audit log
+
+JSON lines on **stdout**; the transport and the store are not the gate's business. A collector (Fluent
+Bit, FireLens on ECS …) sends the lines to the store that the deployer chooses: CloudWatch Logs, S3 with
+Athena, Cloud Logging, Loki, OpenSearch, ClickHouse … The **demo** uses ClickHouse (its HTTP interface,
+`JSONEachRow`; **unverified**, to be tried when the demo is made). ClickHouse is light for a demo and
+heavier than a managed store to run (disk, backups, upgrades, `TTL`, grants), though the volume of an
+audit log is small enough for one node; the README does not push it.
+
+### What a line says
+
+- When, who (`sub`, email), where from (client address, the request id of the proxy), what (the name of
+  the mutation, or the REST route), **what it acted on** (the job, schedule, sensor, asset key, run ids in
+  the request), the category of the action, and **how it ended**.
+- Categories (from the table below): `launch`, `terminate`, `delete`, `schedule`, `sensor`, `asset`,
+  `backfill`, `partition`, `concurrency`, `workspace`, `other`.
+- In `enforce`, also the role and allowed/denied.
+
+### Linking a person to a run
+
+The point is to answer "who started this run". The response of `launchRun` and of the like holds the
+id of the run it made (in the `…Success` type), so **the gate reads the response of a mutation** and
+writes the run id (or the backfill id) into the same line, to be joined with the event log of Dagster.
+
+- A response is keyed by the **alias** if the query used one, so the gate keeps `alias → mutation name`
+  from the query and looks each result up by its key.
+- What is taken from a response: the `__typename` of each result, ids (`runId`, `backfillId`), and whether
+  there are `errors`. **Never the whole response** (it can hold a run's config). The message of an error is
+  kept **cut to 200 characters** (decided 2026-12-01; the length is a setting): it can hold a secret, and
+  it is what one looks for after a failure.
+- GraphQL answers with 200 when it fails, so success is read from the body, not from the status.
+- A response is read only for mutations and the REST posts, up to a size limit of **1 MB** (a larger one is
+  recorded as `response_too_large`; the limit is a setting), and the body is passed on unchanged. The gate
+  sends `Accept-Encoding: identity` to the webserver, so that a response is not compressed and can be read;
+  the webserver and the gate are on the loopback, so nothing is lost. The sources of Dagster (main,
+  2026-12-01) have no compression middleware for GraphQL (only the debug-file download is gzipped);
+  an integration test checks that on each supported version, and a response that is compressed anyway is
+  recorded as `unreadable`, not decoded. A response that arrives in chunks is buffered up to the limit.
+  (decided 2026-12-01)
+- A stronger way, **not in v1:** the gate adds the user as a tag of the run (`executionMetadata.tags`), so
+  that the run itself says who started it, in the UI too. It rewrites a request, and a tag that the user
+  sent has to be overwritten. Only after the rest is trusted.
+
+### What is not logged
+
+- **GraphQL `variables` and bodies are never logged as they are** (a run's config can hold secrets): the
+  names, the ids, the categories.
+- Reads (the UI polls), unless an option says otherwise.
+
+### Keeping it
+
+- A line has an email address: **the retention, and who can read it, are decided by the one who
+  deploys** (ClickHouse `TTL`, grants). Said in the README.
+- **open:** the level of loss that is acceptable (stdout is lost when the collector is down; a file that is
+  tailed is safer).
+- **Tamper evidence is out of v1** (dagster-authkit has a request for it, closed). What the gate does is
+  to make a forged line impossible (every line is built with a JSON serializer, so that a user's text
+  cannot add a line or a field). What happens after stdout is the business of the deployment, and the README
+  recommends: an INSERT-only ClickHouse user for Fluent Bit, read-only users for readers, TLS between them,
+  and a second copy in object storage with object lock. See `threat-model.md`.
+
+## Categories, and roles for the day of `enforce`
+
+`mutations.json` says, for each GraphQL mutation of the webserver, its **category** and the **role** it
+needs. It is data, so that anything can read it. The roles are those of Dagster+ and of dagster-authkit,
+hierarchical: VIEWER (10) < LAUNCHER (20) < EDITOR (30) < ADMIN (40), and are used only in `enforce`.
+The role of a user then comes from the **configuration** (the name of the claim, a map from group to
+role, optional per-user entries, a default that is **deny**; the highest role of several groups).
+
+- A mutation that is not in the table is category `other` and needs **ADMIN**.
+- The table is the **union** of the mutations of the Dagster versions that are supported. A name that
+  the running Dagster does not have is harmless.
+- When it was not certain, the more restrictive role was written. **open:** check `deleteRun` and the
+  backfills against the documentation of Dagster+.
+- Dagster 1.13.31 has 41 mutations. The table of dagster-authkit lacks `deleteAppManagedComponent`,
+  `refreshComponentState`, `reportAssetCheckEvaluations`, `setAppManagedComponent` and `setNuxSeen`,
+  and has `launchBackfill`, which this Dagster no longer has.
+- **Version drift** is absorbed in three places: the table (a union, an unknown one still recorded), a CI
+  test that fails when the installed Dagster has a mutation that the table does not know (run on the newest
+  and on the oldest supported Dagster, on a schedule), and an integration test of the behaviour of a real
+  webserver. At start, the gate may read `/server_info` and the schema of the webserver and warn about
+  a mutation that is not in the table and about a version newer than the ones tested. **open.**
+- **open:** an external role resolver (the gate sends the identity to a URL and gets a role). Not in v1.
+
+## Tests
+
+0. **Dagster as the oracle of how a request is read** (CI only, never at run time: the image does not
+   contain Dagster). `GraphQLServer.graphql_http_endpoint` of the installed Dagster is run verbatim on
+   a class whose `execute_graphql_request` records `(query, variables, operation_name)` instead of
+   executing; a corpus of requests (Content-Type variants and the substring match, the query string vs the
+   body, repeated `query` parameters, repeated JSON keys, `GET`, a list) goes through it and through the
+   gate, and **any difference in what is read fails the build**. Tried on 2026-12-01 (Dagster 1.13.31):
+   it works, and it showed that `POST` with `text/plain` and `?query=…` is read from the URL, that the
+   last of repeated `query` parameters and the last repeated JSON key win. Run on every supported
+   Dagster. As a second alarm, the hash of the source of `graphql_http_endpoint` is kept per version, and
+   a change fails the build until someone has looked at it.
+1. Unit: reading a request and a response (the cases above, with the odd shapes first; aliases; a result
+   that is an error).
+2. The table is complete for the installed Dagster (a CI that runs on a schedule).
+3. Integration: a real `dagster-webserver` behind the gate. A run is launched and **the line carries its
+   run id**, on each supported version; the behaviours above (WebSocket, headers, the REST posts) are
+   checked too.
+4. Compose: gate + webserver, the lines written to a file and queried with DuckDB (this is the one that
+   CI runs); a second profile with Fluent Bit + ClickHouse for the demo. In both, "who started this run"
+   is answered by a query.
+
+## Prior art
+
+- `dagster-webserver --read-only` turns every mutation off for everybody. Enough when no role is needed.
+- **dagster-authkit** (Apache-2.0): the same four roles, mutation by GraphQL AST, but it **patches the
+  webserver in process**, owns users, passwords, sessions and LDAP, and logs to stdout (login attempts,
+  access decisions). Its patch has broken on Dagster upgrades (CSP, sync/async, 1.13.8). Its Redis
+  sessions are not revoked when a role changes (an open issue). It has service tokens, a Helm chart and an
+  image. As far as was read, it does not record the result of a mutation or the run it made.
+- oauth2-proxy and the like: authentication only, no record of what was done.
+- The request for authentication and RBAC in Dagster itself: dagster-io/dagster#2219 (open since 2020).
+
+## Open questions
+
+1. ECS or EKS first (the examples differ).
+2. Machine clients on an ALB (see above).
+3. `trusted-headers` as an opt-in source later, if people who use Authelia ask for it; it would
+   refuse to start unless the gate can be shown to be reachable through the proxy only.
+4. The downloads (`/download_debug`, `/logs`): audited or not.
+5. The role resolver by URL (for `enforce`).
+6. The license (the authors of dagster-authkit used Apache-2.0).
+7. The threat model: a first draft is in `threat-model.md` (who attacks through which path). For
+   `audit-only` the question is how a record gets a hole in it; for `enforce`, how a gate is bypassed.
+   Read it and decide the open items before more code.

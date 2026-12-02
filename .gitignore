@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+.python-version
+
+# Test / lint caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# env file
+.env
+
+# Private working log, not meant to be shared (same convention as
+# dagster-prometheus-exporter and dagster-otel).
+TODO.md
+
+# Editor/IDE
+.vscode/
+
+# Claude Code: settings.json (shared) is committed; settings.local.json is a
+# per-user permission allowlist and the lock file is runtime state.
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

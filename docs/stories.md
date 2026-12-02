@@ -1,0 +1,284 @@
+# Stories: dagster-access-gate (the first version)
+
+Status: draft, 2026-12-01. Agreed in conversation; the details of each story are to be refined when it is taken.
+The design is in `design.md`, the threats in `threat-model.md`. **The tests are written first.**
+
+The first version is `audit-only`: it records, it does not refuse (except for a request with no identity,
+which is a 401). Identity from `jwt` and `alb`. See the end for what is left out.
+
+## Order
+
+S0 → S1 → S2 → S3 → S5 → S6 → S7 → S8 → S9; S4 is taken after S3 (or before it: it is the form that the first
+user needs); S10 can be taken at any time after S2. **S11 is low priority**: taken when there is time after S2,
+and dropped if it turns out not to be needed.
+
+## S0. Try, by hand, what the design does not yet know
+
+As the author, I want the facts that decide the design, so that no decision rests on a guess.
+
+- [ ] Does the webserver **run a mutation sent by `GET /graphql?query=…`**? (T8)
+- [ ] Does the webserver compress a GraphQL response when the request says `Accept-Encoding: identity`, and
+      when it says `gzip`? (to confirm "no compression middleware" in practice)
+- [ ] A mutation over the WebSocket is **not executed** (re-check; already tried once on 1.13.31)
+- [ ] The result of each is written in `design.md` and `threat-model.md`, with the Dagster version.
+
+Notes: against a Dagster webserver with an empty workspace on the loopback; nothing is sent elsewhere.
+
+## S1. Read a request the way Dagster reads it
+
+As the owner of the audit, I want the gate to find the query and the operation name where the server finds
+them, so that no action goes by without a record.
+
+- [ ] Dagster's own `graphql_http_endpoint` is run verbatim in the tests, on a class whose
+      `execute_graphql_request` records `(query, variables, operation_name)` (the **oracle**).
+- [ ] A corpus of requests goes through the oracle and through the gate, and **any difference in what
+      is read fails the test**: `POST` json / `application/graphql` / other `Content-Type`s (the substring
+      match), the query in the URL with a harmless body, a form body, repeated `query` parameters,
+      repeated JSON keys, `GET`, a list, a body that is not JSON.
+- [ ] The gate reads with Starlette's `Request` / `QueryParams` / `request.json()`.
+- [ ] What cannot be read (a syntax error, nested too deep, no query, a non-GraphQL body) is classified
+      `unreadable` with a reason, and is **passed on** (`audit-only`).
+- [ ] The corpus is plain data (a file), so that it can be reused.
+
+Depends on: S0 (for `GET`).
+
+## S2. Name the mutations
+
+As the owner of the audit, I want to know which mutations a request holds, even behind an alias or a
+fragment, so that the record says what was done.
+
+- [ ] The root fields of every mutation operation are found through fragments, inline fragments and aliases;
+      `operationName` selects the operation; with no name, every operation counts; an undefined fragment is
+      `unreadable`. The **alias of each root field is kept** (for S7).
+- [ ] `mutations.json` gives each mutation a **category** (and a role, not used yet). A mutation that is
+      not in it is category `other`.
+- [ ] **The table is complete for the installed Dagster**: a test fails when the installed Dagster has a
+      mutation that the table does not know.
+- [ ] `graphql-core` is pinned to the range that Dagster needs; a CI job that installs the newest Dagster
+      fails on a conflict.
+- [ ] The result of parsing is cached by the text of the query; the cache has a limit.
+
+Depends on: S1.
+
+## S3. Know who it is: `jwt`
+
+As the owner of the audit, I want the identity in the record to come from a token that was verified, so
+that nobody can be put in the record by a forged header.
+
+- [ ] The signature is verified with the public keys of a **JWKS URL or of a file** (JWKS or PEM).
+- [ ] Accepted `alg` from a list; `none` and HS* are refused. `iss` and `aud` are checked against **lists**;
+      `exp` is checked with a small leeway.
+- [ ] The names of the claims are settings: the subject, the email, the groups or roles.
+- [ ] Keys are cached by `kid`; an unknown `kid` does not make the gate fetch keys on every request (a rate
+      limit, and a negative cache).
+- [ ] **No identity is a 401**, always. Only `GET /health` is answered without one. The refusal is recorded
+      (without a name).
+- [ ] A token per fault (wrong key, expired, wrong `iss`, wrong `aud`, `alg: none`, a changed payload) is a
+      test. A small **mock IdP** (signs tokens, serves a JWKS) is part of the tests and of `examples/`.
+
+Decide first: D3.
+
+## S4. Know who it is: `alb`
+
+As an operator on AWS, I want the identity that an ALB sends (`x-amzn-oidc-data`) to be verified, so that I can
+use `authenticate-oidc` or `authenticate-cognito` as the login.
+
+- [ ] The JWT is verified (ES256); the `signer` of its header must be the configured ARN of the load
+      balancer; `exp` is checked; the encoding with padding is handled.
+- [ ] The `kid` must have the shape of a UUID **before** it is used to build the URL of the public key
+      (`https://public-keys.auth.elb.<region>.amazonaws.com/<kid>`); the host is fixed to the region's
+      endpoint; no redirect is followed. Hostile `kid`s (`../`, `@`, long, empty) are tests.
+- [ ] The unsigned legacy headers (`x-amzn-oidc-accesstoken`, `x-amzn-oidc-identity`) are not used.
+- [ ] The record has the `sub` and the email of the verified claims.
+
+Depends on: S3 (the same checks and the same cache). Decide first: D4.
+
+## S5. Sit in front of Dagster, and the UI works
+
+As a user of Dagster, I want the UI to work as it did, so that the gate is not noticed.
+
+- [ ] HTTP is passed on to the webserver on the loopback, with the body unchanged; the response is passed
+      back; `Accept-Encoding: identity` is sent upstream.
+- [ ] The **WebSocket** (`graphql-ws` subscriptions) is passed on; the identity is checked when the
+      connection is opened.
+- [ ] `GET /health` of the gate answers 200 without authentication.
+- [ ] Limits: the size of a body, the depth of a query, the size of the cache; timeouts. A request over a
+      limit is refused with a clear error and recorded.
+- [ ] The gate **refuses to start** with an unsafe configuration (no `aud`, no keys, no upstream).
+- [ ] With a real `dagster-webserver` behind it, the UI pages that matter load, and a log stream (a
+      subscription) works.
+
+Depends on: S1, S3. Decide first: D5, D6, D7.
+
+## S6. Record who did what
+
+As the owner of the audit, I want a line for each action, so that I can say who did what and when.
+
+- [ ] A JSON line is written to **stdout** for each mutation, each of the REST posts
+      (`/report_asset_materialization|check|observation/{asset_key}`), each 401 and each `unreadable`.
+- [ ] Fields: time, `sub` and the id of the configured claim, email, client address, the request id of the
+      proxy, the operation (mutation name or route), what it acted on, the category, and the outcome.
+- [ ] **`variables` and bodies are never written.**
+- [ ] Every line is built with a JSON serializer. A user's text with a newline, a quote or a fake field
+      **cannot** forge a line or a field (hostile strings are tests); long values are cut.
+- [ ] Reads (the UI's polling) are not recorded.
+
+Depends on: S2, S5. Decide first: D8.
+
+## S7. Say who started this run
+
+As the owner of the audit, I want the line of a launch to carry the id of the run it made, so that a run can be
+tied to a person.
+
+- [ ] The response of a mutation (and of the REST posts) is read, up to **1 MB** (a larger one is recorded as
+      `response_too_large`), and passed on unchanged.
+- [ ] From it: the `__typename` of each result, `runId` / `backfillId`, and whether there are `errors`; the
+      message of an error is cut to **200 characters** (a setting). Never the whole response.
+- [ ] A result is found by the **alias** that the query used; two mutations in one request, and a partial
+      failure, are tied to the right ids (tests).
+- [ ] A response that is compressed anyway is recorded `unreadable` (not decoded).
+- [ ] With a real Dagster: **launching a run through the gate puts its run id in the line**, on each
+      supported version.
+
+Depends on: S6.
+
+## S8. Run it as an image
+
+As an operator, I want an image to run next to the webserver, so that I do not have to change the Dagster image.
+
+- [ ] A Dockerfile (a small base image, a non-root user); the configuration is environment variables.
+- [ ] An `examples/compose` with a webserver and the gate; the webserver listens on the loopback of the
+      shared network namespace only, so that it is reachable through the gate only.
+- [ ] An example of `dagsterWebserver.extraContainers` for the Dagster Helm chart.
+- [ ] The README says: the gate is in the path (down means the UI is down), the deployment must keep the
+      webserver reachable through the gate only, and what is not seen (daemon, CLI, exec).
+
+Depends on: S5. Decide first: D9, D10.
+
+## S9. Find who started a run, afterwards
+
+As the owner of the audit, I want to ask "who started this run?" and get an answer.
+
+- [ ] In `examples/compose` the lines are written to a file; a query with **DuckDB** over that file answers
+      "who started run X". CI runs it.
+- [ ] The README has the query, and the recommended operations: an INSERT-only user for the collector, TLS, a
+      second copy with object lock, retention and who can read.
+
+Depends on: S7, S8. Decide first: D11.
+
+## S10. Notice when Dagster changes
+
+As the maintainer, I want to hear about a change in Dagster before a user does.
+
+- [ ] A scheduled CI job, on the newest and on the oldest supported Dagster: the table is complete, the
+      **hash of `graphql_http_endpoint`** is the one that is recorded for that version, and the oracle
+      corpus agrees.
+- [ ] A change in the hash fails the job until someone has looked at it and recorded the new one.
+
+Depends on: S1, S2. Decide first: D12.
+
+## S11. Refuse a mutation that is not a JSON `POST` (low priority; drop it if it is not needed)
+
+As an operator, I want a mutation that a browser can send with no preflight to be refused, so that a link, an
+image or a form on another site cannot run a mutation through the gate.
+
+Why: S0 (Dagster 1.13.31) showed that the server runs a mutation sent by `GET`, and one sent by a `POST` that
+is not JSON (T7, T8). The first version only records these (S1, S6). This story makes the gate refuse them.
+
+- [ ] A request that holds a mutation and is a `GET`, or a `POST` whose `Content-Type` needs no preflight in a
+      browser (`text/plain`, `application/x-www-form-urlencoded`, `multipart/form-data`, or none), is refused
+      with a clear error and **recorded** (the refusal is a line). **unverified:** the list is from the
+      rules of CORS for a request with no preflight; check it against the Fetch standard before it is built.
+      The status code (405 or 415) is to be chosen when the story is taken.
+- [ ] `application/json` and `application/graphql` pass (a browser needs a preflight for them), and so does
+      a read-only query sent by `GET` (S5 is unchanged).
+- [ ] It is a setting. The default is to refuse; to be confirmed when the story is taken.
+- [ ] A test for each refused shape and each shape that passes. The corpus of S1 is reused.
+
+Depends on: S1, S2 (to know that a request holds a mutation).
+
+## Decisions to take
+
+The items that `design.md` and `threat-model.md` leave **open**, and what S0 added. Each is a question to
+answer **before** the story named with it (the story says "Decide first"). The answer is written back in
+`design.md` and `threat-model.md`, and the box is ticked.
+
+**Before S1**
+
+- [x] **D1. Refuse a mutation that is not a JSON `POST`?** S0 (Dagster 1.13.31): the server runs a mutation
+      sent by `GET`, and one sent by a `POST` that is not JSON (T7, T8). A browser can send both with no
+      preflight (a link, an image, a form). **Decided 2026-12-02:** make it a story, S11, with a low
+      priority, and drop S11 if it turns out not to be needed. S1 and S5 are unchanged: the first version
+      records these requests and passes them on.
+- [ ] **D2. Tell Dagster about it?** The same finding. No issue or PR about it was found, and
+      `dagster-io/dagster` shows no `SECURITY.md`. If yes, privately and not as a public issue. This is not
+      a story of the gate; it is here so that it is decided.
+
+**Before S3 and S4**
+
+- [ ] **D3. Check the identity facts that were only believed** (`design.md`, "Identity"): the lists of
+      accepted `iss` and `aud` for Entra ID v1.0 and v2.0 tokens, and `sub` against `oid` in Entra ID. Read
+      the IdP's documentation, and mark what stays **unverified**.
+- [ ] **D4. Machine clients behind an ALB with `authenticate-oidc`.** A client with no session is sent to
+      the IdP. A listener rule that forwards a request with an `Authorization` header skips the login, so
+      the gate has to verify that JWT for certain. Decide the supported way, or say that it is not
+      supported in the first version.
+
+**Before S5**
+
+- [ ] **D5. The longest life of a WebSocket** (T6). The authentication of an ALB expires, and the load
+      balancer has an idle timeout. Decide the limit, and that the gate closes the connection at it.
+- [ ] **D6. The limits** (T19): the size of a body, the depth of a query, the size of the cache, the
+      timeouts. The values.
+- [ ] **D7. The configurations that the gate refuses to start with** (T20): the list (no `aud`, a wrong
+      ARN, no keys, no upstream ...).
+
+**Before S6**
+
+- [ ] **D8. Audit the downloads?** (`GET /download_debug/{run_id}`, `/logs/{path}`, the notebooks.) A debug
+      file holds the event log of a run, which can be sensitive. Options: never; an option that records a
+      `download` event.
+
+**Before S8 and S9**
+
+- [ ] **D9. ECS or EKS first?** The examples differ, and so does the way to keep the webserver reachable
+      through the gate only.
+- [ ] **D10. The license.** (The authors of dagster-authkit used Apache-2.0.)
+- [ ] **D11. How much loss is acceptable between stdout and the store?** stdout is lost when the collector
+      is down; a file that is tailed is safer. Decide what the README recommends.
+
+**Before S10**
+
+- [ ] **D12. At start, read `/server_info` and the schema, and warn about a mutation that is not in the
+      table and about a Dagster newer than the ones tested?** S10 does the same in CI; this is the same
+      check at run time.
+
+**Later (not in the first version; see L1 to L3)**
+
+- [ ] **D13. The role of `deleteRun` and of the backfill mutations**, checked against the documentation of
+      Dagster+. It matters when roles are used, so before `enforce`.
+- [ ] **D14. `trusted-headers` as an opt-in source**, if people who use Authelia ask. It would refuse to
+      start unless the gate can be shown to be reachable through the proxy only.
+- [ ] **D15. The external role resolver** (the gate sends the identity to a URL and gets a role).
+- [ ] **D16. Fluent Bit to ClickHouse** (the HTTP interface, `JSONEachRow`) is not tried (L1). The Fluent
+      Bit half was tried on 2026-12-01 with another source of JSON lines on stdout (Fluent Bit 5.2.1:
+      `tail`, then `grep` on lines that start with `{"event_type"`, then `parser json`, then the `s3`
+      output), and it worked.
+
+## Left out of the first version
+
+- **L1.** The demo with Fluent Bit and ClickHouse (a second compose profile; the way from Fluent Bit to
+  ClickHouse is not yet tried).
+- **L2.** `enforce` (refusing by role), the external role resolver.
+- **L3.** Auditing the downloads, adding the user as a tag of the run, a Helm chart of its own, the written
+  settings for each IdP (ALB, IAP, Entra ID, Cloudflare Access, Cognito).
+- Not goals: authentication of its own, actions outside the webserver, proving that a record was not changed.
+
+## Rules for every story
+
+- The tests come first, and the bypasses come first among the tests.
+- `ruff`, `mypy` (strict) and the tests pass; nothing is run against anything that is not on the machine.
+- The behaviour that was **unverified** in the design is tried before something depends on it, and the result
+  is written back in `design.md`.
+- A decision named in "Decide first" is taken before the story, and written back in `design.md` and
+  `threat-model.md`.
