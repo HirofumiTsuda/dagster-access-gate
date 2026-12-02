@@ -7,6 +7,8 @@ authors = [
     { name = "Hirofumi Tsuda" }
 ]
 requires-python = ">=3.13,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "graphql-core>=3.2,<3.3",
     "httpx>=0.29.0",
