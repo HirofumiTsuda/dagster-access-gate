@@ -243,7 +243,8 @@ answer **before** the story named with it (the story says "Decide first"). The a
 
 - [ ] **D9. ECS or EKS first?** The examples differ, and so does the way to keep the webserver reachable
       through the gate only.
-- [ ] **D10. The license.** (The authors of dagster-authkit used Apache-2.0.)
+- [x] **D10. The license.** **Decided 2026-12-02: MIT**, as in dagster-prometheus-exporter and dagster-otel.
+      (The authors of dagster-authkit used Apache-2.0.)
 - [ ] **D11. How much loss is acceptable between stdout and the store?** stdout is lost when the collector
       is down; a file that is tailed is safer. Decide what the README recommends.
 
