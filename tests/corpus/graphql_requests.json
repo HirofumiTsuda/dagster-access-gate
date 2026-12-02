@@ -1,0 +1,734 @@
+[
+  {
+    "name": "post_text_plain_reads_the_url",
+    "method": "POST",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Content-Type": "text/plain"
+    },
+    "tags": [
+      "post-other"
+    ],
+    "body": "{\"query\": \"{ version }\"}",
+    "note": "the mutation is in the URL, the body is harmless (T7)"
+  },
+  {
+    "name": "post_json_in_capitals_reads_the_url_not_the_body",
+    "method": "POST",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {
+      "Content-Type": "Application/JSON"
+    },
+    "tags": [
+      "post-other",
+      "substring-match"
+    ],
+    "body": "{\"query\": \"mutation { terminateRun(runId: \\\"x\\\") { __typename } }\"}",
+    "note": "the server's match is case sensitive"
+  },
+  {
+    "name": "post_json_in_capitals_with_no_url_query",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "Application/JSON"
+    },
+    "tags": [
+      "post-other",
+      "substring-match",
+      "no-query"
+    ],
+    "body": "{\"query\": \"mutation { terminateRun(runId: \\\"x\\\") { __typename } }\"}",
+    "unreadable_reason": "no_query"
+  },
+  {
+    "name": "post_json_substring_inside_another_type",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "text/plain; hint=application/json"
+    },
+    "tags": [
+      "post-json",
+      "substring-match"
+    ],
+    "body": "{\"query\": \"mutation { terminateRun(runId: \\\"x\\\") { __typename } }\"}"
+  },
+  {
+    "name": "post_graphql_substring_inside_another_type",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "text/plain; hint=application/graphql"
+    },
+    "tags": [
+      "post-graphql",
+      "substring-match"
+    ],
+    "body": "mutation { terminateRun(runId: \"x\") { __typename } }"
+  },
+  {
+    "name": "post_json_and_graphql_in_one_value",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json, application/graphql"
+    },
+    "tags": [
+      "post-json",
+      "substring-match"
+    ],
+    "body": "{\"query\": \"mutation { terminateRun(runId: \\\"x\\\") { __typename } }\"}",
+    "note": "json is tested first"
+  },
+  {
+    "name": "post_json_duplicate_keys_last_wins",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "duplicate-keys"
+    ],
+    "body": "{\"query\": \"{ version }\", \"query\": \"mutation { terminateRun(runId: \\\"x\\\") { __typename } }\"}"
+  },
+  {
+    "name": "post_repeated_query_params_last_wins",
+    "method": "POST",
+    "target": "/graphql?query=%7B%20version%20%7D&query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Content-Type": "text/plain"
+    },
+    "tags": [
+      "post-other",
+      "repeated-params"
+    ],
+    "body": ""
+  },
+  {
+    "name": "get_repeated_query_params_last_wins",
+    "method": "GET",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D&query=%7B%20version%20%7D",
+    "headers": {},
+    "tags": [
+      "get-query",
+      "repeated-params"
+    ],
+    "body": ""
+  },
+  {
+    "name": "post_json_list_body_is_not_a_batch",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "not-an-object"
+    ],
+    "body": "[{\"query\": \"mutation { terminateRun(runId: \\\"x\\\") { __typename } }\"}]",
+    "unreadable_reason": "body_not_an_object"
+  },
+  {
+    "name": "post_json_with_url_query_ignored",
+    "method": "POST",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"{ version }\"}",
+    "note": "the body wins over the URL"
+  },
+  {
+    "name": "post_graphql_url_query_ignored",
+    "method": "POST",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {
+      "Content-Type": "application/graphql"
+    },
+    "tags": [
+      "post-graphql"
+    ],
+    "body": "mutation { terminateRun(runId: \"x\") { __typename } }"
+  },
+  {
+    "name": "post_form_body_is_not_read",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    "tags": [
+      "post-other",
+      "no-query"
+    ],
+    "body": "query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "unreadable_reason": "no_query"
+  },
+  {
+    "name": "post_form_with_the_query_in_the_url",
+    "method": "POST",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    "tags": [
+      "post-other"
+    ],
+    "body": "a=b"
+  },
+  {
+    "name": "post_without_a_content_type_reads_the_url",
+    "method": "POST",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {},
+    "tags": [
+      "post-other"
+    ],
+    "body": ""
+  },
+  {
+    "name": "post_multipart_reads_the_url",
+    "method": "POST",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Content-Type": "multipart/form-data; boundary=x"
+    },
+    "tags": [
+      "post-other"
+    ],
+    "body": "--x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--x--\r\n"
+  },
+  {
+    "name": "post_with_no_query_anywhere",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "text/plain"
+    },
+    "tags": [
+      "post-other",
+      "no-query"
+    ],
+    "body": "",
+    "unreadable_reason": "no_query"
+  },
+  {
+    "name": "post_json_query",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"{ version }\"}"
+  },
+  {
+    "name": "post_json_mutation_with_operation_name_and_variables",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }\", \"operationName\": \"Stop\", \"variables\": {\"id\": \"r1\"}}"
+  },
+  {
+    "name": "post_json_variables_as_a_json_string",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }\", \"variables\": \"{\\\"id\\\": \\\"r1\\\"}\"}"
+  },
+  {
+    "name": "post_json_variables_as_a_malformed_string",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "malformed-variables"
+    ],
+    "body": "{\"query\": \"mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }\", \"variables\": \"{not json\"}",
+    "unreadable_reason": "malformed_variables"
+  },
+  {
+    "name": "post_json_variables_as_a_list",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }\", \"variables\": [1, 2]}",
+    "note": "passed on as it is"
+  },
+  {
+    "name": "post_json_variables_null",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }\", \"variables\": null}"
+  },
+  {
+    "name": "post_json_operation_name_null",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }\", \"operationName\": null}"
+  },
+  {
+    "name": "post_json_content_type_with_charset",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"mutation { terminateRun(runId: \\\"x\\\") { __typename } }\"}"
+  },
+  {
+    "name": "post_json_no_query_key",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "no-query"
+    ],
+    "body": "{\"variables\": {}}",
+    "unreadable_reason": "no_query"
+  },
+  {
+    "name": "post_json_query_null",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "no-query"
+    ],
+    "body": "{\"query\": null}",
+    "unreadable_reason": "no_query"
+  },
+  {
+    "name": "post_json_query_is_a_number",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "query-not-a-string"
+    ],
+    "body": "{\"query\": 5}",
+    "unreadable_reason": "query_not_a_string",
+    "note": "Dagster passes it on and the parser refuses it"
+  },
+  {
+    "name": "post_json_query_empty_string",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json"
+    ],
+    "body": "{\"query\": \"\"}"
+  },
+  {
+    "name": "post_json_string_body",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "not-an-object"
+    ],
+    "body": "\"{ version }\"",
+    "unreadable_reason": "body_not_an_object"
+  },
+  {
+    "name": "post_json_null_body",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "not-an-object"
+    ],
+    "body": "null",
+    "unreadable_reason": "body_not_an_object"
+  },
+  {
+    "name": "post_json_number_body",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "not-an-object"
+    ],
+    "body": "5",
+    "unreadable_reason": "body_not_an_object"
+  },
+  {
+    "name": "post_json_invalid_json",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "invalid-json"
+    ],
+    "body": "{\"query\": ",
+    "unreadable_reason": "invalid_json"
+  },
+  {
+    "name": "post_json_empty_body",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "invalid-json"
+    ],
+    "body": "",
+    "unreadable_reason": "invalid_json"
+  },
+  {
+    "name": "post_json_invalid_utf8",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "post-json",
+      "invalid-utf8"
+    ],
+    "body_hex": "7b227175657279223a20226ff7227d",
+    "unreadable_reason": "body_not_utf8",
+    "note": "{\"query\": \"o\\xf7\"} with a byte that is not UTF-8"
+  },
+  {
+    "name": "post_graphql_body",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/graphql"
+    },
+    "tags": [
+      "post-graphql"
+    ],
+    "body": "mutation { terminateRun(runId: \"x\") { __typename } }"
+  },
+  {
+    "name": "post_graphql_with_charset",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/graphql; charset=utf-8"
+    },
+    "tags": [
+      "post-graphql"
+    ],
+    "body": "mutation { terminateRun(runId: \"x\") { __typename } }"
+  },
+  {
+    "name": "post_graphql_empty_body",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/graphql"
+    },
+    "tags": [
+      "post-graphql"
+    ],
+    "body": ""
+  },
+  {
+    "name": "post_graphql_invalid_utf8",
+    "method": "POST",
+    "target": "/graphql",
+    "headers": {
+      "Content-Type": "application/graphql"
+    },
+    "tags": [
+      "post-graphql",
+      "invalid-utf8"
+    ],
+    "body_hex": "7b20ff207d",
+    "unreadable_reason": "body_not_utf8"
+  },
+  {
+    "name": "post_url_with_variables_and_operation_name",
+    "method": "POST",
+    "target": "/graphql?query=mutation%20Stop%28%24id%3A%20String%21%29%20%7B%20terminateRun%28runId%3A%20%24id%29%20%7B%20__typename%20%7D%20%7D&operationName=Stop&variables=%7B%22id%22%3A%20%22r1%22%7D",
+    "headers": {
+      "Content-Type": "text/plain"
+    },
+    "tags": [
+      "post-other"
+    ],
+    "body": ""
+  },
+  {
+    "name": "post_url_variables_malformed",
+    "method": "POST",
+    "target": "/graphql?query=mutation%20Stop%28%24id%3A%20String%21%29%20%7B%20terminateRun%28runId%3A%20%24id%29%20%7B%20__typename%20%7D%20%7D&variables=%7Bnot%20json",
+    "headers": {
+      "Content-Type": "text/plain"
+    },
+    "tags": [
+      "post-other",
+      "malformed-variables"
+    ],
+    "body": "",
+    "unreadable_reason": "malformed_variables"
+  },
+  {
+    "name": "post_url_empty_query",
+    "method": "POST",
+    "target": "/graphql?query=",
+    "headers": {
+      "Content-Type": "text/plain"
+    },
+    "tags": [
+      "post-other"
+    ],
+    "body": ""
+  },
+  {
+    "name": "get_query_in_the_url",
+    "method": "GET",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {},
+    "tags": [
+      "get-query"
+    ],
+    "body": ""
+  },
+  {
+    "name": "get_mutation_in_the_url",
+    "method": "GET",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {},
+    "tags": [
+      "get-query"
+    ],
+    "body": "",
+    "note": "S0: the server runs it"
+  },
+  {
+    "name": "get_variables_and_operation_name",
+    "method": "GET",
+    "target": "/graphql?query=mutation%20Stop%28%24id%3A%20String%21%29%20%7B%20terminateRun%28runId%3A%20%24id%29%20%7B%20__typename%20%7D%20%7D&operationName=Stop&variables=%7B%22id%22%3A%20%22r1%22%7D",
+    "headers": {},
+    "tags": [
+      "get-query"
+    ],
+    "body": ""
+  },
+  {
+    "name": "get_with_no_query",
+    "method": "GET",
+    "target": "/graphql",
+    "headers": {},
+    "tags": [
+      "get-query",
+      "no-query"
+    ],
+    "body": "",
+    "unreadable_reason": "no_query"
+  },
+  {
+    "name": "get_parameter_names_are_case_sensitive",
+    "method": "GET",
+    "target": "/graphql?Query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {},
+    "tags": [
+      "get-query",
+      "no-query"
+    ],
+    "body": "",
+    "unreadable_reason": "no_query"
+  },
+  {
+    "name": "get_accept_html_renders_graphiql",
+    "method": "GET",
+    "target": "/graphql",
+    "headers": {
+      "Accept": "text/html"
+    },
+    "tags": [
+      "get-graphiql"
+    ],
+    "body": "",
+    "unreadable_reason": "graphiql_page"
+  },
+  {
+    "name": "get_accept_html_renders_graphiql_even_with_a_mutation",
+    "method": "GET",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Accept": "text/html"
+    },
+    "tags": [
+      "get-graphiql"
+    ],
+    "body": "",
+    "unreadable_reason": "graphiql_page",
+    "note": "a browser navigation sends text/html"
+  },
+  {
+    "name": "get_a_browser_navigation_accept_header",
+    "method": "GET",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    },
+    "tags": [
+      "get-graphiql"
+    ],
+    "body": "",
+    "unreadable_reason": "graphiql_page"
+  },
+  {
+    "name": "get_accept_json_runs_the_mutation",
+    "method": "GET",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Accept": "application/json"
+    },
+    "tags": [
+      "get-query"
+    ],
+    "body": ""
+  },
+  {
+    "name": "get_an_image_request_runs_the_mutation",
+    "method": "GET",
+    "target": "/graphql?query=mutation%20%7B%20terminateRun%28runId%3A%20%22x%22%29%20%7B%20__typename%20%7D%20%7D",
+    "headers": {
+      "Accept": "image/avif,image/webp,*/*"
+    },
+    "tags": [
+      "get-query"
+    ],
+    "body": "",
+    "note": "what an <img> sends; relevant to S11"
+  },
+  {
+    "name": "put_is_not_allowed",
+    "method": "PUT",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "method-not-allowed"
+    ],
+    "body": "",
+    "unreadable_reason": "method_not_allowed"
+  },
+  {
+    "name": "patch_is_not_allowed",
+    "method": "PATCH",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "method-not-allowed"
+    ],
+    "body": "",
+    "unreadable_reason": "method_not_allowed"
+  },
+  {
+    "name": "delete_is_not_allowed",
+    "method": "DELETE",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "method-not-allowed"
+    ],
+    "body": "",
+    "unreadable_reason": "method_not_allowed"
+  },
+  {
+    "name": "options_is_not_allowed",
+    "method": "OPTIONS",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "method-not-allowed"
+    ],
+    "body": "",
+    "unreadable_reason": "method_not_allowed"
+  },
+  {
+    "name": "head_is_not_allowed",
+    "method": "HEAD",
+    "target": "/graphql?query=%7B%20version%20%7D",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "tags": [
+      "method-not-allowed"
+    ],
+    "body": "",
+    "unreadable_reason": "method_not_allowed"
+  }
+]
