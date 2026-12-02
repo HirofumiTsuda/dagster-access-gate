@@ -150,6 +150,8 @@ As an operator, I want an image to run next to the webserver, so that I do not h
 - [ ] An `examples/compose` with a webserver and the gate; the webserver listens on the loopback of the
       shared network namespace only, so that it is reachable through the gate only.
 - [ ] An example of `dagsterWebserver.extraContainers` for the Dagster Helm chart.
+- [ ] CI builds the image and starts it (the gate answers `GET /health`). The image is what is shipped, so
+      this is also what checks `pyproject.toml`, the build backend and the `dagster-access-gate` command.
 - [ ] The README says: the gate is in the path (down means the UI is down), the deployment must keep the
       webserver reachable through the gate only, and what is not seen (daemon, CLI, exec).
 
