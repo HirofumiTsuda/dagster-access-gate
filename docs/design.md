@@ -99,6 +99,29 @@ Rules, for every source:
 - JWT: algorithms from an allow list (ES256, RS256 …); `none` and HS* are refused; `iss`, `aud`, `exp` are
   checked; keys are cached by `kid`, and a `kid` that is unknown does not make the gate fetch keys on
   every request (rate limited).
+  - **Built 2026-12-03** (`identity.py`, with PyJWT and `cryptography`; not yet in the path of a request): a
+    token is checked in this order. Its `alg` must be in the configured list, which can only hold ES256/384/512,
+    RS256/384/512 and PS256/384/512, so a token with `alg: none`, or one signed with HMAC with a public key as
+    the secret (the key-confusion attack), is refused before any key is looked at. Its `kid` only picks among
+    the keys that the gate holds: it is never a URL, and the `jku`, `x5u` and `jwk` of the header are ignored.
+    Then the signature, `exp`, `iss` and `aud` are required and checked (a list of issuers and a list of
+    audiences, any of them will do; a verifier with none is refused at the start), `nbf` and `iat` with the
+    leeway. The subject must be a non-empty string in the configured claim, else the token is refused.
+  - **Keys.** From a file (a JWKS, or one public key in PEM; a private key in the file is refused at the start)
+    or from a URL (`https`, or `http` on the loopback; no redirect is followed; at most 1 MiB). A symmetric key
+    (`oct`) and a key whose `use` is not `sig` are left out of a key set, and a set with no usable key is
+    refused. From a URL, the keys are kept by `kid`; an unknown `kid` is answered from what is known and the URL
+    is asked again at most once in 30 seconds (and not at all while a fetch is under way: the requests wait for
+    it); the keys are taken again after an hour so that a withdrawn key stops working, and when that fails the
+    keys of before keep working. When there are no keys and they cannot be had, the token is refused
+    (`keys_unavailable`): the gate does not guess.
+  - **Why a token is refused** is one of `no_token`, `malformed`, `algorithm_not_allowed`, `unknown_key`,
+    `keys_unavailable`, `bad_signature`, `expired`, `not_yet_valid`, `wrong_issuer`, `wrong_audience`,
+    `missing_claim`, `no_subject`. It goes in the refusal line (without a name).
+  - Tried with a mock IdP (`tests/mock_idp.py`): ES256 and RS256, a wrong key, a changed payload, an expiry
+    with and without leeway, a wrong and a missing issuer and audience, `none`, HMAC with each public key, a
+    `kid` that nobody holds, the headers that name a URL, a file of each kind, and the cache of the URL source.
+    Not yet tried against a real IdP.
 - `alb`: the `signer` of the JWT header must be the configured ARN (the AWS documentation asks for it);
   the public key is at `https://public-keys.auth.elb.<region>.amazonaws.com/<kid>`; the unsigned legacy
   headers (`x-amzn-oidc-accesstoken`, `x-amzn-oidc-identity`) are not used; the encoding has padding.
