@@ -72,7 +72,11 @@ name a user: a name in the record comes from a token that was verified.
   webserver is reachable by it, and a NetworkPolicy does not stop it (**unverified**: no cluster here). Whoever
   can do it holds `pods/portforward` or `pods/exec`, an administrator who can do anything in the pod. What
   covers it: the RBAC of those two verbs, and the Kubernetes audit log (a policy that records `pods/portforward`
-  and `pods/exec`, **unverified**). dagster-authkit puts the login in the webserver's own process (its README and its
+  and `pods/exec`, **unverified**). RBAC only adds, it cannot deny: `cluster-admin` and a wildcard
+  (`resources: ["*"]`, `pods/*`) pass, so the grants have to be counted. The same goes for the other ways
+  through the API server to the webserver: `pods/proxy`, `services/proxy` and `pods/ephemeralcontainers`
+  (`kubectl debug`) (**unverified**: not tried here). Someone on the node (the container runtime) is outside
+  the RBAC and outside this document. dagster-authkit puts the login in the webserver's own process (its README and its
   `api/routes.py`: a login page, a password form, sessions), so a session login there should be on every path,
   at the price of patching Dagster's internals (**unverified**: not run; its `proxy` mode trusts a login in
   front, and the README does not say what a port-forward does). **open:** a webserver on a Unix
