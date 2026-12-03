@@ -198,7 +198,7 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 | Field | Meaning |
 | --- | --- |
 | `schema_version` | `1`. Raised when a field is removed or changes its meaning; a new field does not raise it. |
-| `event_type` | `mutation`, `rest_post`, `unauthenticated` or `unreadable` (`refused` in `enforce`, later). |
+| `event_type` | `mutation`, `rest_post`, `unauthenticated`, `unreadable` or `overflow` (`refused` in `enforce`, later). |
 | `time` | UTC, ISO 8601, milliseconds, `Z`: `2026-12-03T10:15:30.123Z`. |
 | `request_id` | Made by the gate (a random id), one per request; shared by the lines of one request. |
 | `mode` | `audit-only` (or `enforce`). |
@@ -216,8 +216,8 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 | `targets` | **What it acted on**: an array of strings, each `kind:name`. See below. |
 | `detail` | A short change that is not a target: `paused=true` for `setAutoMaterializePaused`, `limit=5` for `setConcurrencyLimit`, else `null`. |
 | `run_config` | For a launch only: the run config that was sent, as a string, cut to a limit. See below. |
-| `config_truncated` | `true` when `run_config` was cut. |
-| `error_message` | Cut to 200 characters, else `null`. |
+| `truncated` | The names of the fields that the line had to cut (`[]` when none). The rest is in `overflow` lines. |
+| `error_message` | The message of the error, the first 200 characters (the whole message is in `overflow` lines), else `null`. |
 | `reason` | On `unreadable` and `unauthenticated` lines: why (`syntax_error`, `no_token`, ...). |
 
 - **`targets`** (decided 2026-12-03) lists what the mutation acted on, so that one query answers "what
@@ -226,7 +226,7 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   `asset:<path joined by />`, `partition:<definition>/<key>`, `location:<name>`, `concurrency:<key>`,
   `component:<id>`. The ids that a result holds (the run a launch made, the backfill) are added as `run:` and
   `backfill:`, and the category tells "started" from "stopped". A mutation can have several targets
-  (`terminateRuns`, `wipeAssets`); the array and each string are cut to a limit.
+  (`terminateRuns`, `wipeAssets`); the array and each string are cut to a limit (see "Nothing is lost to a cut").
 - **Who turned a schedule or a sensor on or off is recorded.** Tried against the schema of Dagster 1.13.31:
   the mutations that turn them on take a selector with names (`schedule:...`); the two that turn them off
   take **ids only**, so a stop line has `schedule_id:<id>` or `sensor_id:<id>`, and the name only if the
@@ -240,12 +240,27 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   keeps the run config in its own database (`run_body` of the `runs` table, read in the sources of 1.13.31)
   and shows it in the UI, so the record does not make a secret more public than Dagster already does. Not
   putting a password in a run config is a matter of operation (Dagster advises `EnvVar`), and the README says
-  so in one line. The config is cut to a limit (8 KB, a setting) with `config_truncated`, and it can be turned
+  so in one line. The config is cut to a limit (8 KB, a setting) and it can be turned
   off (`record_run_config`, on by default).
 - **Not recorded in version 1:** the other arguments that can hold free text (`tags`, `cursor`,
   `serializedMetadata`, `attributes`, `metadata`, `description`). The job name and the asset names of the
   other mutations are only what `targets` has.
-- Every string is cut to a length limit (256 characters; `error_message` 200), so that one line stays small.
+- **Nothing is lost to a cut** (decided 2026-12-03). A line has to stay small: a container runtime splits a
+  line at about 16 KB (as far as I know; not tried here), and a collector or a store has its own limit. So
+  every string is cut to 256 characters, `error_message` to 200, `targets` to 100 entries, `run_config` to
+  8 KB. Each cut field is named in `truncated`, and **what was cut is written whole as `overflow` lines**:
+  the JSON text of the original value (a string, or the array of `targets`) in chunks of 4096 characters,
+  one line per chunk, with `request_id`, `index`, `field`, `part` (from 1), `parts`, `length` and `sha256`.
+  A reader joins the chunks of one field in order, checks the hash, and parses the text to get the value
+  back. The original value is written again in full (not only the rest), so that a chunk never needs the line
+  that it was cut from.
+- **The bound on that:** a value whose JSON text is longer than 1 MiB is not written out. One `overflow` line
+  with `part` and `parts` 0, its `length` and its `sha256` says that it existed and how large it was. The
+  size of a request is limited upstream of this anyway (D6).
+- **The error message is kept whole too** (decided 2026-12-03; it was cut to 200 characters and its rest
+  dropped, because it can hold a secret). A message can carry a connection string, as a run config can carry a
+  password, and Dagster itself shows both; keeping a secret out of them is a matter of operation, as it is
+  for the run config. The main line holds the first 200 characters, so that it can be read at a glance.
 - In `enforce`, also the role and allowed/denied.
 
 ### Linking a person to a run
@@ -258,8 +273,8 @@ writes the run id (or the backfill id) into the same line, to be joined with the
   from the query and looks each result up by its key.
 - What is taken from a response: the `__typename` of each result, ids (`runId`, `backfillId`), and whether
   there are `errors`. **Never the whole response** (it can hold a run's config). The message of an error is
-  kept **cut to 200 characters** (decided 2026-12-01; the length is a setting): it can hold a secret, and
-  it is what one looks for after a failure.
+  kept: the first 200 characters in the line, and the whole message in `overflow` lines (see "What a line
+  says"); it is what one looks for after a failure.
 - GraphQL answers with 200 when it fails, so success is read from the body, not from the status.
 - A response is read only for mutations and the REST posts, up to a size limit of **1 MB** (a larger one is
   recorded as `response_too_large`; the limit is a setting), and the body is passed on unchanged. The gate
