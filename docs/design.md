@@ -287,7 +287,10 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 - **The error message is kept whole too** (decided 2026-12-03; it was cut to 200 characters and its rest
   dropped, because it can hold a secret). A message can carry a connection string, as a run config can carry a
   password, and Dagster itself shows both; keeping a secret out of them is a matter of operation, as it is
-  for the run config. The main line holds the first 200 characters, so that it can be read at a glance.
+  for the run config. The main line holds the first 200 characters, so that a message can be searched (`LIKE`) without joining
+  the `overflow` lines. A line is not made to be read by eye: the records are searched in a query engine
+  (Athena, DuckDB; the `overflow` lines join back with `string_agg(chunk, '' ORDER BY part)`, tried in DuckDB),
+  and one line per mutation, flat, with arrays for `targets` and `truncated`, is the shape that suits it.
 - In `enforce`, also the role and allowed/denied.
 
 ### Linking a person to a run
