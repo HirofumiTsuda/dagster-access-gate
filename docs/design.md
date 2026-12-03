@@ -190,11 +190,62 @@ audit log is small enough for one node; the README does not push it.
 
 ### What a line says
 
-- When, who (`sub`, email), where from (client address, the request id of the proxy), what (the name of
-  the mutation, or the REST route), **what it acted on** (the job, schedule, sensor, asset key, run ids in
-  the request), the category of the action, and **how it ended**.
-- Categories (from the table below): `launch`, `terminate`, `delete`, `schedule`, `sensor`, `asset`,
-  `backfill`, `partition`, `concurrency`, `workspace`, `other`.
+**Decided 2026-12-03.** One line is one JSON object on one line of stdout. It is **flat** (no nested
+objects, so that DuckDB, ClickHouse `JSONEachRow` and Fluent Bit read it as it is), and **one line per
+mutation**: a request with two mutations writes two lines, each with its own run id and outcome, tied by the
+same `request_id`. A request that holds no mutation writes no line (reads are not recorded).
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | `1`. Raised when a field is removed or changes its meaning; a new field does not raise it. |
+| `event_type` | `mutation`, `rest_post`, `unauthenticated` or `unreadable` (`refused` in `enforce`, later). |
+| `time` | UTC, ISO 8601, milliseconds, `Z`: `2026-12-03T10:15:30.123Z`. |
+| `request_id` | Made by the gate (a random id), one per request; shared by the lines of one request. |
+| `mode` | `audit-only` (or `enforce`). |
+| `sub`, `email` | From the verified token, else `null`. |
+| `peer_ip`, `forwarded_for` | The address of the connection, and the `X-Forwarded-For` header as it came (cut). **Neither is trusted**: behind a load balancer the peer is the balancer, and only the last entry of the header was added by it. The reader interprets them. |
+| `method`, `path` | Of the request. The path of a REST post holds the asset key. |
+| `http_status` | The status of the answer, but success is read from the body (GraphQL answers 200 on a failure). |
+| `index` | Position of the mutation in the request (`0`, `1` ...). Only on `mutation` lines. |
+| `operation` | The name of the mutation (`terminateRun`), or the route of a REST post. |
+| `alias` | The alias that the query gave it, else `null`. |
+| `operation_name` | The GraphQL `operationName` of the request, else `null`. |
+| `category` | From `mutations.json` (`launch`, `terminate`, `delete`, `backfill`, `schedule`, `sensor`, `asset`, `partition`, `concurrency`, `workspace`, `component`, `ui`, `other`). |
+| `outcome` | `success`, `error` or `unknown` (the answer could not be read: too large, compressed, not JSON). |
+| `result_type` | The `__typename` of this mutation's result (`TerminateRunSuccess`, `RunNotFoundError`, `PythonError` ...). |
+| `targets` | **What it acted on**: an array of strings, each `kind:name`. See below. |
+| `detail` | A short change that is not a target: `paused=true` for `setAutoMaterializePaused`, `limit=5` for `setConcurrencyLimit`, else `null`. |
+| `run_config` | For a launch only: the run config that was sent, as a string, cut to a limit. See below. |
+| `config_truncated` | `true` when `run_config` was cut. |
+| `error_message` | Cut to 200 characters, else `null`. |
+| `reason` | On `unreadable` and `unauthenticated` lines: why (`syntax_error`, `no_token`, ...). |
+
+- **`targets`** (decided 2026-12-03) lists what the mutation acted on, so that one query answers "what
+  happened to run X". The kinds: `run:<id>`, `backfill:<id>`, `job:<location>/<repository>/<job>`,
+  `schedule:<location>/<repository>/<name>`, `sensor:<location>/<repository>/<name>`,
+  `asset:<path joined by />`, `partition:<definition>/<key>`, `location:<name>`, `concurrency:<key>`,
+  `component:<id>`. The ids that a result holds (the run a launch made, the backfill) are added as `run:` and
+  `backfill:`, and the category tells "started" from "stopped". A mutation can have several targets
+  (`terminateRuns`, `wipeAssets`); the array and each string are cut to a limit.
+- **Who turned a schedule or a sensor on or off is recorded.** Tried against the schema of Dagster 1.13.31:
+  the mutations that turn them on take a selector with names (`schedule:...`); the two that turn them off
+  take **ids only**, so a stop line has `schedule_id:<id>` or `sensor_id:<id>`, and the name only if the
+  response has it (the client chooses what to ask for, so it is not guaranteed).
+- **Where the targets are read:** `mutations.json` says, for each mutation, which argument and which key
+  hold each kind of target (`scheduleSelector.scheduleName` ...). An argument can be written inline in the
+  query or given in `variables`; the gate reads **only the listed keys** from either place. A test fails
+  when a listed argument does not exist in the installed Dagster's schema.
+- **The run config is recorded for a launch** (`launchRun`, `launchPipelineExecution`,
+  `launchMultipleRuns` and the re-executions), so that "with what config" survives `deleteRun`: Dagster
+  keeps the run config in its own database (`run_body` of the `runs` table, read in the sources of 1.13.31)
+  and shows it in the UI, so the record does not make a secret more public than Dagster already does. Not
+  putting a password in a run config is a matter of operation (Dagster advises `EnvVar`), and the README says
+  so in one line. The config is cut to a limit (8 KB, a setting) with `config_truncated`, and it can be turned
+  off (`record_run_config`, on by default).
+- **Not recorded in version 1:** the other arguments that can hold free text (`tags`, `cursor`,
+  `serializedMetadata`, `attributes`, `metadata`, `description`). The job name and the asset names of the
+  other mutations are only what `targets` has.
+- Every string is cut to a length limit (256 characters; `error_message` 200), so that one line stays small.
 - In `enforce`, also the role and allowed/denied.
 
 ### Linking a person to a run
