@@ -32,6 +32,8 @@ class Reason(StrEnum):
     FRAGMENT_CYCLE = "fragment_cycle"
     UNKNOWN_OPERATION = "unknown_operation"
     TOO_DEEP = "too_deep"
+    NON_ASCII_TARGET = "non_ascii_target"
+    INTERNAL_ERROR = "internal_error"
 
 
 @dataclass(frozen=True)

@@ -52,6 +52,16 @@ async def gzipped(request: Request) -> Response:
     )
 
 
+async def graphql_http(request: Request) -> Response:
+    await request.body()
+    return Response(json.dumps({"data": {"ok": True}}), media_type="application/json")
+
+
+async def report(request: Request) -> Response:
+    await request.body()
+    return Response(json.dumps({}), media_type="application/json")
+
+
 async def graphql_ws(websocket: WebSocket) -> None:
     await websocket.accept(subprotocol=GRAPHQL_WS)
     while True:
@@ -77,6 +87,10 @@ app = Starlette(
         Route("/teapot", teapot),
         Route("/redirect", redirect),
         Route("/gzipped", gzipped),
+        Route("/graphql", graphql_http, methods=["GET", "POST"]),
+        Route(
+            "/report_asset_materialization/{asset_key:path}", report, methods=["POST"]
+        ),
         WebSocketRoute("/graphql", graphql_ws),
     ]
 )

@@ -1,8 +1,10 @@
 import asyncio
 import contextlib
-from collections.abc import MutableMapping
+import logging
+import uuid
+from datetime import UTC, datetime
 from http import HTTPMethod, HTTPStatus
-from typing import Any, Final
+from typing import Final
 
 import httpx
 import websockets
@@ -12,6 +14,13 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
+
+from dagster_access_gate.audit import AuditLog, StdoutAuditLog
+from dagster_access_gate.events import events_for, unreadable_event
+from dagster_access_gate.reading import Reason
+from dagster_access_gate.target import is_ascii_target, raw_path
+
+logger = logging.getLogger(__name__)
 
 HEALTH_PATH: Final = "/health"
 ANYTHING: Final = "/{path:path}"
@@ -51,15 +60,22 @@ def build_client(upstream: str) -> httpx.AsyncClient:
     )
 
 
-def create_app(upstream: str, client: httpx.AsyncClient | None = None) -> Starlette:
+def create_app(
+    upstream: str,
+    client: httpx.AsyncClient | None = None,
+    audit: AuditLog | None = None,
+) -> Starlette:
     client = client or build_client(upstream)
+    audit = audit or StdoutAuditLog()
     websocket_upstream = "ws" + upstream.removeprefix("http")
 
     async def health(request: Request) -> Response:
         return PlainTextResponse("ok")
 
     async def forward(request: Request) -> Response:
-        return await _forward_http(client, request)
+        response = await _forward_http(client, request)
+        await _record(audit, request, response.status_code)
+        return response
 
     async def forward_websocket(websocket: WebSocket) -> None:
         await _forward_websocket(websocket_upstream, websocket)
@@ -91,26 +107,40 @@ def _upstream_headers(request: Request) -> list[tuple[bytes, bytes]]:
     ]
 
 
-def _raw_path(scope: MutableMapping[str, Any]) -> bytes:
-    return scope.get("raw_path") or scope["path"].encode()
-
-
-def _is_ascii_target(scope: MutableMapping[str, Any]) -> bool:
-    # A target with bytes outside ASCII is not a valid URL. httpx cannot send it as
-    # it came, and a %XX rewrite would be read by the server as another string than
-    # the one the gate read. Refusing it leaves no difference to exploit.
-    return _raw_path(scope).isascii() and scope["query_string"].isascii()
-
-
 def _target(request: Request) -> str:
     query = request.scope["query_string"]
-    return _raw_path(request.scope).decode("ascii") + (
+    return raw_path(request.scope).decode("ascii") + (
         ("?" + query.decode("ascii")) if query else ""
     )
 
 
+async def _record(audit: AuditLog, request: Request, status: int) -> None:
+    # After the answer is known, so that the line says how it ended, and a request
+    # is recorded when the upstream is down too. A failure here must not stop the
+    # request: in audit-only the gate passes it on, and says that it could not read it.
+    request_id = uuid.uuid4().hex
+    now = datetime.now(UTC)
+    try:
+        found = await events_for(
+            request, request_id=request_id, status=status, time=now
+        )
+    except Exception:
+        logger.exception("could not read a request for the audit")
+        found = [
+            unreadable_event(
+                request,
+                request_id=request_id,
+                status=status,
+                time=now,
+                reason=Reason.INTERNAL_ERROR,
+            )
+        ]
+    for event in found:
+        audit.emit(event)
+
+
 async def _forward_http(client: httpx.AsyncClient, request: Request) -> Response:
-    if not _is_ascii_target(request.scope):
+    if not is_ascii_target(request.scope):
         return PlainTextResponse("Bad Request", status_code=HTTPStatus.BAD_REQUEST)
     body = await request.body()
     outgoing = client.build_request(
@@ -144,13 +174,13 @@ async def _forward_http(client: httpx.AsyncClient, request: Request) -> Response
 
 
 async def _forward_websocket(upstream_origin: str, websocket: WebSocket) -> None:
-    if not _is_ascii_target(websocket.scope):
+    if not is_ascii_target(websocket.scope):
         await websocket.close(code=WEBSOCKET_POLICY_CODE)
         return
     query = websocket.scope["query_string"].decode("ascii")
     url = (
         upstream_origin
-        + _raw_path(websocket.scope).decode("ascii")
+        + raw_path(websocket.scope).decode("ascii")
         + (("?" + query) if query else "")
     )
     try:
