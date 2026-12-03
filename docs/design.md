@@ -159,6 +159,15 @@ and app roles are the better source for roles (**unverified** that they have no 
   the document, a body that is not a GraphQL request, a query nested too deep): in `audit-only` it is
   **passed on and recorded as `unreadable`** with the reason (the server will answer an error); in
   `enforce` it is refused, for every role.
+- **"Nested too deep" is not a depth that the gate chooses.** graphql-core stops a document at about 200
+  levels of selection (199 parsed, 200 refused; graphql-core 3.2.14), and the limit comes from the
+  recursion limit of Python, so it depends on how deep the call already is where the parse is made. The
+  gate and the Dagster webserver can therefore differ by a few levels. The safe direction is the one that
+  can happen: a query that Dagster parses and the gate does not is **recorded as `unreadable` (`too_deep`)
+  and passed on**, so the record has a line. The reverse (the gate parses, the server refuses) does no
+  harm. A fragment chain too long to follow is `too_deep` too. Tried on 2026-12-02.
+- A root field that is skipped by `@skip` or `@include` still counts, and with no `operationName` every
+  operation of the document counts: the record may say too much, never too little.
 - The result of parsing is cached by the text of the query (the UI repeats the same ones). Measured, on
   this machine: parsing a 1.5 KB query 1.9 ms, a 3.5 KB one 8.7 ms, a cached lookup 0.09 µs. Limits on
   the size of a body and on the cache are needed (parsing is a way to make the gate work, in any language).

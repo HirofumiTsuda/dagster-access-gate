@@ -27,6 +27,11 @@ class Reason(StrEnum):
     NO_QUERY = "no_query"
     QUERY_NOT_A_STRING = "query_not_a_string"
     MALFORMED_VARIABLES = "malformed_variables"
+    SYNTAX_ERROR = "syntax_error"
+    UNDEFINED_FRAGMENT = "undefined_fragment"
+    FRAGMENT_CYCLE = "fragment_cycle"
+    UNKNOWN_OPERATION = "unknown_operation"
+    TOO_DEEP = "too_deep"
 
 
 @dataclass(frozen=True)

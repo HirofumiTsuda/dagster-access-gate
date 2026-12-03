@@ -1,0 +1,172 @@
+{
+  "mutations": {
+    "launchRun": {
+      "category": "launch",
+      "role": "LAUNCHER"
+    },
+    "launchPipelineExecution": {
+      "category": "launch",
+      "role": "LAUNCHER"
+    },
+    "launchRunReexecution": {
+      "category": "launch",
+      "role": "LAUNCHER"
+    },
+    "launchPipelineReexecution": {
+      "category": "launch",
+      "role": "LAUNCHER"
+    },
+    "launchMultipleRuns": {
+      "category": "launch",
+      "role": "EDITOR"
+    },
+    "terminateRun": {
+      "category": "terminate",
+      "role": "LAUNCHER"
+    },
+    "terminatePipelineExecution": {
+      "category": "terminate",
+      "role": "LAUNCHER"
+    },
+    "terminateRuns": {
+      "category": "terminate",
+      "role": "LAUNCHER"
+    },
+    "deleteRun": {
+      "category": "delete",
+      "role": "EDITOR"
+    },
+    "deletePipelineRun": {
+      "category": "delete",
+      "role": "EDITOR"
+    },
+    "launchPartitionBackfill": {
+      "category": "backfill",
+      "role": "EDITOR"
+    },
+    "launchBackfill": {
+      "category": "backfill",
+      "role": "EDITOR"
+    },
+    "reexecutePartitionBackfill": {
+      "category": "backfill",
+      "role": "EDITOR"
+    },
+    "cancelPartitionBackfill": {
+      "category": "backfill",
+      "role": "EDITOR"
+    },
+    "resumePartitionBackfill": {
+      "category": "backfill",
+      "role": "EDITOR"
+    },
+    "startSchedule": {
+      "category": "schedule",
+      "role": "EDITOR"
+    },
+    "stopRunningSchedule": {
+      "category": "schedule",
+      "role": "EDITOR"
+    },
+    "resetSchedule": {
+      "category": "schedule",
+      "role": "EDITOR"
+    },
+    "scheduleDryRun": {
+      "category": "schedule",
+      "role": "EDITOR"
+    },
+    "startSensor": {
+      "category": "sensor",
+      "role": "EDITOR"
+    },
+    "stopSensor": {
+      "category": "sensor",
+      "role": "EDITOR"
+    },
+    "resetSensor": {
+      "category": "sensor",
+      "role": "EDITOR"
+    },
+    "setSensorCursor": {
+      "category": "sensor",
+      "role": "EDITOR"
+    },
+    "sensorDryRun": {
+      "category": "sensor",
+      "role": "EDITOR"
+    },
+    "wipeAssets": {
+      "category": "asset",
+      "role": "EDITOR"
+    },
+    "reportRunlessAssetEvents": {
+      "category": "asset",
+      "role": "EDITOR"
+    },
+    "reportAssetCheckEvaluations": {
+      "category": "asset",
+      "role": "EDITOR"
+    },
+    "setAutoMaterializePaused": {
+      "category": "asset",
+      "role": "EDITOR"
+    },
+    "addDynamicPartition": {
+      "category": "partition",
+      "role": "EDITOR"
+    },
+    "deleteDynamicPartitions": {
+      "category": "partition",
+      "role": "EDITOR"
+    },
+    "setConcurrencyLimit": {
+      "category": "concurrency",
+      "role": "EDITOR"
+    },
+    "deleteConcurrencyLimit": {
+      "category": "concurrency",
+      "role": "EDITOR"
+    },
+    "freeConcurrencySlots": {
+      "category": "concurrency",
+      "role": "EDITOR"
+    },
+    "freeConcurrencySlotsForRun": {
+      "category": "concurrency",
+      "role": "EDITOR"
+    },
+    "reloadRepositoryLocation": {
+      "category": "workspace",
+      "role": "ADMIN"
+    },
+    "reloadWorkspace": {
+      "category": "workspace",
+      "role": "ADMIN"
+    },
+    "shutdownRepositoryLocation": {
+      "category": "workspace",
+      "role": "ADMIN"
+    },
+    "deleteAppManagedComponent": {
+      "category": "component",
+      "role": "ADMIN"
+    },
+    "setAppManagedComponent": {
+      "category": "component",
+      "role": "ADMIN"
+    },
+    "refreshComponentState": {
+      "category": "component",
+      "role": "ADMIN"
+    },
+    "logTelemetry": {
+      "category": "ui",
+      "role": "VIEWER"
+    },
+    "setNuxSeen": {
+      "category": "ui",
+      "role": "VIEWER"
+    }
+  }
+}
