@@ -198,7 +198,7 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 | Field | Meaning |
 | --- | --- |
 | `schema_version` | `1`. Raised when a field is removed or changes its meaning; a new field does not raise it. |
-| `event_type` | `mutation`, `rest_post`, `unauthenticated` or `unreadable` (`refused` in `enforce`, later). |
+| `event_type` | `mutation`, `rest_post`, `unauthenticated`, `unreadable` or `overflow` (`refused` in `enforce`, later). |
 | `time` | UTC, ISO 8601, milliseconds, `Z`: `2026-12-03T10:15:30.123Z`. |
 | `request_id` | Made by the gate (a random id), one per request; shared by the lines of one request. |
 | `mode` | `audit-only` (or `enforce`). |
@@ -216,7 +216,7 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 | `targets` | **What it acted on**: an array of strings, each `kind:name`. See below. |
 | `detail` | A short change that is not a target: `paused=true` for `setAutoMaterializePaused`, `limit=5` for `setConcurrencyLimit`, else `null`. |
 | `run_config` | For a launch only: the run config that was sent, as a string, cut to a limit. See below. |
-| `config_truncated` | `true` when `run_config` was cut. |
+| `truncated` | The names of the fields that the line had to cut (`[]` when none). The rest is in `overflow` lines. |
 | `error_message` | Cut to 200 characters, else `null`. |
 | `reason` | On `unreadable` and `unauthenticated` lines: why (`syntax_error`, `no_token`, ...). |
 
@@ -226,7 +226,7 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   `asset:<path joined by />`, `partition:<definition>/<key>`, `location:<name>`, `concurrency:<key>`,
   `component:<id>`. The ids that a result holds (the run a launch made, the backfill) are added as `run:` and
   `backfill:`, and the category tells "started" from "stopped". A mutation can have several targets
-  (`terminateRuns`, `wipeAssets`); the array and each string are cut to a limit.
+  (`terminateRuns`, `wipeAssets`); the array and each string are cut to a limit (see "Nothing is lost to a cut").
 - **Who turned a schedule or a sensor on or off is recorded.** Tried against the schema of Dagster 1.13.31:
   the mutations that turn them on take a selector with names (`schedule:...`); the two that turn them off
   take **ids only**, so a stop line has `schedule_id:<id>` or `sensor_id:<id>`, and the name only if the
@@ -240,12 +240,25 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   keeps the run config in its own database (`run_body` of the `runs` table, read in the sources of 1.13.31)
   and shows it in the UI, so the record does not make a secret more public than Dagster already does. Not
   putting a password in a run config is a matter of operation (Dagster advises `EnvVar`), and the README says
-  so in one line. The config is cut to a limit (8 KB, a setting) with `config_truncated`, and it can be turned
+  so in one line. The config is cut to a limit (8 KB, a setting) and it can be turned
   off (`record_run_config`, on by default).
 - **Not recorded in version 1:** the other arguments that can hold free text (`tags`, `cursor`,
   `serializedMetadata`, `attributes`, `metadata`, `description`). The job name and the asset names of the
   other mutations are only what `targets` has.
-- Every string is cut to a length limit (256 characters; `error_message` 200), so that one line stays small.
+- **Nothing is lost to a cut** (decided 2026-12-03). A line has to stay small: a container runtime splits a
+  line at about 16 KB (as far as I know; not tried here), and a collector or a store has its own limit. So
+  every string is cut to 256 characters, `error_message` to 200, `targets` to 100 entries, `run_config` to
+  8 KB. Each cut field is named in `truncated`, and **what was cut is written whole as `overflow` lines**:
+  the JSON text of the original value (a string, or the array of `targets`) in chunks of 4096 characters,
+  one line per chunk, with `request_id`, `index`, `field`, `part` (from 1), `parts`, `length` and `sha256`.
+  A reader joins the chunks of one field in order, checks the hash, and parses the text to get the value
+  back. The original value is written again in full (not only the rest), so that a chunk never needs the line
+  that it was cut from.
+- **The bound on that:** a value whose JSON text is longer than 1 MiB is not written out. One `overflow` line
+  with `part` and `parts` 0, its `length` and its `sha256` says that it existed and how large it was. The
+  size of a request is limited upstream of this anyway (D6).
+- **One cut is a policy and not a size:** `error_message` is cut to 200 characters because it can hold a
+  secret, and its rest is **not** written anywhere. `truncated` names it, so that the cut is not silent.
 - In `enforce`, also the role and allowed/denied.
 
 ### Linking a person to a run

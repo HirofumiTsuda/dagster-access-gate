@@ -1,4 +1,6 @@
+import hashlib
 import json
+import math
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -7,8 +9,10 @@ import pytest
 from dagster_access_gate.mutations import Category
 from dagster_access_gate.record import (
     MAX_ERROR_MESSAGE,
+    MAX_OVERFLOW,
     MAX_STRING,
     MAX_TARGETS,
+    OVERFLOW_CHUNK,
     SCHEMA_VERSION,
     AuditEvent,
     EventType,
@@ -77,7 +81,7 @@ def test_every_field_is_always_present_and_the_order_is_fixed() -> None:
     assert first[:4] == ["schema_version", "event_type", "time", "request_id"]
     assert set(first) == {f.name for f in fields(AuditEvent)} | {
         "schema_version",
-        "config_truncated",
+        "truncated",
     }
     assert first == list(parsed(sub="u", operation="terminateRun"))
 
@@ -169,8 +173,7 @@ def test_a_hostile_string_in_any_field_stays_inside_that_field(
         k
         for k in record
         if k
-        not in {f.name for f in fields(AuditEvent)}
-        | {"schema_version", "config_truncated"}
+        not in {f.name for f in fields(AuditEvent)} | {"schema_version", "truncated"}
     ] == []
 
 
@@ -212,33 +215,256 @@ def test_targets_are_cut_in_number_and_each_in_length() -> None:
     assert cut[0].startswith("run:0x")
 
 
-def test_the_run_config_is_cut_at_its_limit_and_says_so() -> None:
-    line = event(run_config="c" * 100).to_line(max_run_config=40)
-    record = json.loads(line)
+def test_numbers_are_written_as_numbers() -> None:
+    record = parsed(http_status=200, index=1)
+
+    assert record["http_status"] == 200 and record["index"] == 1
+
+
+def test_nothing_is_marked_when_nothing_was_cut() -> None:
+    assert parsed()["truncated"] == []
+    assert (
+        parsed(email="a" * MAX_STRING, targets=("run:a",), run_config="c" * 40)[
+            "truncated"
+        ]
+        == []
+    )
+
+
+@pytest.mark.parametrize("name", STRING_FIELDS)
+def test_a_string_that_was_cut_is_named_in_truncated(name: str) -> None:
+    assert parsed(**{name: "a" * (MAX_STRING + 1)})["truncated"] == [name]
+
+
+def test_a_string_at_the_limit_is_not_named() -> None:
+    assert parsed(email="a" * MAX_STRING)["truncated"] == []
+
+
+def test_an_error_message_that_was_cut_is_named() -> None:
+    assert parsed(error_message="e" * (MAX_ERROR_MESSAGE + 1))["truncated"] == [
+        "error_message"
+    ]
+    assert parsed(error_message="e" * MAX_ERROR_MESSAGE)["truncated"] == []
+
+
+def test_too_many_targets_are_named() -> None:
+    targets = tuple(f"run:{i}" for i in range(MAX_TARGETS + 1))
+
+    assert parsed(targets=targets)["truncated"] == ["targets"]
+    assert parsed(targets=targets[:MAX_TARGETS])["truncated"] == []
+
+
+def test_a_target_that_is_too_long_is_named_as_targets() -> None:
+    assert parsed(targets=("run:a", "x" * (MAX_STRING + 1)))["truncated"] == ["targets"]
+
+
+def test_a_run_config_that_was_cut_is_named() -> None:
+    record = json.loads(event(run_config="c" * 100).to_line(max_run_config=40))
 
     assert record["run_config"] == "c" * 40
-    assert record["config_truncated"] is True
+    assert record["truncated"] == ["run_config"]
 
 
-def test_a_run_config_within_the_limit_is_kept_whole_and_not_marked() -> None:
+def test_a_run_config_within_the_limit_is_kept_whole_and_not_named() -> None:
     record = json.loads(event(run_config="c" * 40).to_line(max_run_config=40))
 
     assert record["run_config"] == "c" * 40
-    assert record["config_truncated"] is False
-
-
-def test_there_is_no_truncation_flag_without_a_run_config() -> None:
-    assert parsed()["config_truncated"] is None
+    assert record["truncated"] == []
 
 
 def test_the_default_limit_of_the_run_config_is_8_kb() -> None:
     record = parsed(run_config="c" * 20000)
 
     assert len(record["run_config"]) == 8192
-    assert record["config_truncated"] is True
+    assert record["truncated"] == ["run_config"]
 
 
-def test_numbers_are_written_as_numbers() -> None:
-    record = parsed(http_status=200, index=1)
+def test_several_cut_fields_are_named_in_the_order_of_the_record() -> None:
+    record = parsed(
+        run_config="c" * 20000,
+        email="e" * 999,
+        error_message="m" * 999,
+        targets=tuple("t" * 999 for _ in range(3)),
+    )
 
-    assert record["http_status"] == 200 and record["index"] == 1
+    assert record["truncated"] == ["email", "error_message", "targets", "run_config"]
+
+
+def test_a_hostile_text_cannot_hide_a_cut_by_naming_fields_itself() -> None:
+    record = parsed(email='x","truncated":[]' + "a" * 999)
+
+    assert record["truncated"] == ["email"]
+
+
+def overflow(*, max_run_config: int = 8192, **changes: object) -> list[dict]:
+    return [
+        json.loads(line)
+        for line in event(**changes).overflow_lines(max_run_config=max_run_config)
+    ]
+
+
+def rebuild(lines: list[dict], field: str) -> object:
+    """What a reader does: join the chunks of one field in order, and check the hash."""
+    parts = sorted((p for p in lines if p["field"] == field), key=lambda p: p["part"])
+    assert [p["part"] for p in parts] == list(range(1, len(parts) + 1)), (
+        "parts must be 1, 2, 3 ..."
+    )
+    assert all(p["parts"] == len(parts) for p in parts)
+    text = "".join(p["chunk"] for p in parts)
+    assert len(text) == parts[0]["length"]
+    assert hashlib.sha256(text.encode()).hexdigest() == parts[0]["sha256"]
+    return json.loads(text)
+
+
+def test_nothing_overflows_when_nothing_was_cut() -> None:
+    assert overflow() == []
+    assert (
+        overflow(email="a" * MAX_STRING, targets=("run:a",), run_config="c" * 40) == []
+    )
+
+
+def test_to_lines_is_the_line_and_then_the_overflow() -> None:
+    lines = event(email="a" * 600).to_lines()
+
+    assert lines[0] == event(email="a" * 600).to_line()
+    assert [json.loads(x)["event_type"] for x in lines] == ["mutation", "overflow"]
+
+
+@pytest.mark.parametrize("name", STRING_FIELDS)
+def test_the_whole_value_of_a_cut_string_can_be_rebuilt(name: str) -> None:
+    value = "".join(chr(97 + i % 26) for i in range(MAX_STRING + 5000))
+
+    changes: dict[str, object] = {name: value}
+
+    assert rebuild(overflow(**changes), name) == value  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("text", HOSTILE)
+def test_a_hostile_text_that_overflows_is_rebuilt_exactly_and_cannot_forge_a_line(
+    text: str,
+) -> None:
+    value = text * 400
+    lines = event(email=value).overflow_lines()
+
+    assert rebuild([json.loads(x) for x in lines], "email") == value
+    for line in lines:
+        record = json.loads(line)
+        assert "\n" not in line and line.isascii()
+        assert record["event_type"] == "overflow" and record["schema_version"] == 1
+
+
+def test_an_overflow_line_names_the_request_the_line_and_the_field() -> None:
+    lines = overflow(request_id="req-9", index=2, email="a" * 600)
+
+    assert lines[0]["request_id"] == "req-9"
+    assert lines[0]["index"] == 2
+    assert lines[0]["field"] == "email"
+    assert lines[0]["time"] == "2026-12-03T10:15:30.123Z"
+    assert lines[0]["schema_version"] == 1
+    assert set(lines[0]) == {
+        "schema_version",
+        "event_type",
+        "time",
+        "request_id",
+        "index",
+        "field",
+        "part",
+        "parts",
+        "length",
+        "sha256",
+        "chunk",
+    }
+
+
+def test_a_value_is_split_into_chunks_of_a_fixed_size() -> None:
+    value = "v" * 20000
+    lines = overflow(email=value)
+    text_length = len(json.dumps(value, separators=(",", ":")))
+
+    assert len(lines) == math.ceil(text_length / OVERFLOW_CHUNK)
+    assert all(len(p["chunk"]) <= OVERFLOW_CHUNK for p in lines)
+
+
+def test_an_overflow_line_stays_far_below_the_size_that_a_runtime_splits_at() -> None:
+    value = '"\\' * 30000  # every character is escaped twice
+    lines = event(email=value).overflow_lines()
+
+    assert max(len(x) for x in lines) < 16 * 1024
+
+
+def test_too_many_targets_can_be_rebuilt_whole() -> None:
+    targets = tuple(f"run:{i}" for i in range(MAX_TARGETS + 250))
+
+    assert rebuild(overflow(targets=targets), "targets") == list(targets)
+
+
+def test_a_target_that_is_too_long_can_be_rebuilt_whole() -> None:
+    targets = ("run:a", "x" * 3000, "run:b")
+
+    assert rebuild(overflow(targets=targets), "targets") == list(targets)
+
+
+def test_a_run_config_over_the_limit_can_be_rebuilt_whole() -> None:
+    config = "resources:\n  db:\n    password: " + "p" * 20000
+
+    assert rebuild(overflow(run_config=config), "run_config") == config
+
+
+def test_a_run_config_within_its_limit_has_no_overflow() -> None:
+    assert overflow(max_run_config=40, run_config="c" * 40) == []
+    assert [p["field"] for p in overflow(max_run_config=40, run_config="c" * 41)] == [
+        "run_config"
+    ]
+
+
+def test_a_lone_surrogate_survives_the_overflow() -> None:
+    value = "a" * 300 + "\ud800" + "b" * 300
+
+    assert rebuild(overflow(email=value), "email") == value
+
+
+def test_each_cut_field_gets_its_own_parts() -> None:
+    lines = overflow(email="e" * 999, path="p" * 999, run_config="c" * 20000)
+
+    assert {p["field"] for p in lines} == {"email", "path", "run_config"}
+    for name, value in (
+        ("email", "e" * 999),
+        ("path", "p" * 999),
+        ("run_config", "c" * 20000),
+    ):
+        assert rebuild(lines, name) == value
+
+
+def test_an_error_message_is_cut_by_policy_and_has_no_overflow() -> None:
+    lines = overflow(error_message="secret" * 100)
+
+    assert lines == []
+    assert parsed(error_message="secret" * 100)["truncated"] == ["error_message"]
+
+
+def test_a_value_too_large_to_keep_leaves_its_size_and_its_hash_and_says_so() -> None:
+    value = "z" * (MAX_OVERFLOW + 10)
+    lines = overflow(run_config=value, max_run_config=100)
+
+    assert len(lines) == 1
+    line = lines[0]
+    assert (line["field"], line["part"], line["parts"], line["chunk"]) == (
+        "run_config",
+        0,
+        0,
+        None,
+    )
+    text = json.dumps(value, separators=(",", ":"))
+    assert line["length"] == len(text)
+    assert line["sha256"] == hashlib.sha256(text.encode()).hexdigest()
+    assert parsed(run_config=value)["truncated"] == ["run_config"]
+
+
+def test_a_value_just_within_the_overflow_limit_is_kept() -> None:
+    value = "z" * (
+        MAX_OVERFLOW - 2
+    )  # the two quotes of the JSON text bring it to the limit
+    lines = overflow(run_config=value, max_run_config=100)
+
+    assert lines[0]["parts"] > 0
+    assert rebuild(lines, "run_config") == value
