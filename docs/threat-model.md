@@ -7,7 +7,9 @@ nothing is implemented. **open** = not decided. **unverified** = believed, not t
 
 1. The **record** of who ran what is correct and has no hole in it (the first purpose).
 2. In `enforce`: a user cannot run a mutation that their role does not allow.
-3. The record does not hold what it must not (a secret from the config of a run).
+3. The record does not hold what Dagster does not already hold: `variables` are never logged as they are. The run
+   config of a launch and an error message **are** recorded (decided 2026-12-03), because Dagster keeps and shows
+   them too; keeping a secret out of them is a matter of operation.
 
 ## Who attacks
 
@@ -49,10 +51,10 @@ name a user: a name in the record comes from a token that was verified.
 
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
-| T15 | **Log injection:** a user's text holds a newline, a quote, a fake field | a **forged line** | every line is built with a JSON serializer, never by concatenation; long values are cut | unit: hostile strings | design |
+| T15 | **Log injection:** a user's text holds a newline, a quote, a fake field | a **forged line** | every line is built with a JSON serializer, never by concatenation; ASCII only; long values are cut and **the whole value is kept in `overflow` lines**; a line is bounded by its written length | unit: hostile strings | design (built, 2026-12-03) |
 | T16 | The response is not read (compression, streaming, too large) | no run id in the line | `Accept-Encoding: identity` upstream; limit 1 MB; recorded as `response_too_large` / `unreadable`; time and request id still allow a join by hand | unit, integration | design (decided) |
 | T17 | The run id is taken from the wrong place (alias, two mutations, a partial failure) | a person is tied to the wrong run | results are looked up by the alias the query used | unit | design |
-| T18 | A secret in the record (`variables`, config, an error message) | the secret is kept as long as the log | `variables` and bodies never logged; an error message cut to 200 characters (a setting) | unit | design (decided) |
+| T18 | A secret in the record (`variables`, the run config, an error message) | the secret is kept as long as the log | `variables` and bodies are never logged as they are (only the listed targets, `detail` and the run config of a launch). The run config and the error message **are** kept whole: Dagster stores the run config in its database and shows it, so not writing a password in it is a matter of operation (README: one line, and `record_run_config` turns the run config off) | unit | design (decided 2026-12-03) |
 
 ### The gate itself
 
@@ -65,6 +67,14 @@ name a user: a name in the record comes from a token that was verified.
 
 - **Reaching Dagster without the gate** (another pod, a security group that is too open): the webserver
   listens on the loopback only and the target accepts the load balancer only. The gate cannot check it.
+- **`kubectl port-forward` and `kubectl exec` to the webserver's port:** not through the gate, so nothing is
+  recorded. A port-forward enters the pod's network namespace and connects to `localhost`, so a loopback-only
+  webserver is reachable by it, and a NetworkPolicy does not stop it (**unverified**: no cluster here). Whoever
+  can do it holds `pods/portforward` or `pods/exec`, an administrator who can do anything in the pod. What
+  covers it: the RBAC of those two verbs, and the Kubernetes audit log (a policy that records `pods/portforward`
+  and `pods/exec`, **unverified**). Compare an in-process login such as dagster-authkit, which every path to
+  the webserver goes through, at the price of patching Dagster's internals. **open:** a webserver on a Unix
+  socket that only the gate can reach (does `dagster-webserver` support it? **unverified**).
 - **Actions outside the webserver** (daemon, `dagster` CLI, `kubectl exec`): not seen.
 - **The gate is in the path:** when it is down, the UI is down.
 - **After stdout** (Fluent Bit, ClickHouse): loss when the collector is down, changing or deleting lines,
