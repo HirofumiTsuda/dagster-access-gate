@@ -93,17 +93,11 @@ class AuditEvent:
         cut: list[str] = []
         originals: dict[str, object] = {}
 
-        def text(
-            name: str,
-            value: str | None,
-            limit: int = MAX_STRING,
-            keep_rest: bool = True,
-        ) -> str | None:
+        def text(name: str, value: str | None, limit: int = MAX_STRING) -> str | None:
             if value is None or len(value) <= limit:
                 return value
             cut.append(name)
-            if keep_rest:
-                originals[name] = value
+            originals[name] = value
             return value[:limit]
 
         def targets() -> list[str]:
@@ -137,10 +131,8 @@ class AuditEvent:
             "category": self.category.value if self.category else None,
             "outcome": self.outcome.value if self.outcome else None,
             "result_type": text("result_type", self.result_type),
-            # Cut by policy, not for size: an error message can hold a secret
-            # (docs/design.md), so the rest is not written anywhere.
             "error_message": text(
-                "error_message", self.error_message, MAX_ERROR_MESSAGE, keep_rest=False
+                "error_message", self.error_message, MAX_ERROR_MESSAGE
             ),
             "targets": targets(),
             "detail": text("detail", self.detail),

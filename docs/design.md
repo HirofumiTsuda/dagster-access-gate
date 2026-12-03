@@ -217,7 +217,7 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 | `detail` | A short change that is not a target: `paused=true` for `setAutoMaterializePaused`, `limit=5` for `setConcurrencyLimit`, else `null`. |
 | `run_config` | For a launch only: the run config that was sent, as a string, cut to a limit. See below. |
 | `truncated` | The names of the fields that the line had to cut (`[]` when none). The rest is in `overflow` lines. |
-| `error_message` | Cut to 200 characters, else `null`. |
+| `error_message` | The message of the error, the first 200 characters (the whole message is in `overflow` lines), else `null`. |
 | `reason` | On `unreadable` and `unauthenticated` lines: why (`syntax_error`, `no_token`, ...). |
 
 - **`targets`** (decided 2026-12-03) lists what the mutation acted on, so that one query answers "what
@@ -257,8 +257,10 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 - **The bound on that:** a value whose JSON text is longer than 1 MiB is not written out. One `overflow` line
   with `part` and `parts` 0, its `length` and its `sha256` says that it existed and how large it was. The
   size of a request is limited upstream of this anyway (D6).
-- **One cut is a policy and not a size:** `error_message` is cut to 200 characters because it can hold a
-  secret, and its rest is **not** written anywhere. `truncated` names it, so that the cut is not silent.
+- **The error message is kept whole too** (decided 2026-12-03; it was cut to 200 characters and its rest
+  dropped, because it can hold a secret). A message can carry a connection string, as a run config can carry a
+  password, and Dagster itself shows both; keeping a secret out of them is a matter of operation, as it is
+  for the run config. The main line holds the first 200 characters, so that it can be read at a glance.
 - In `enforce`, also the role and allowed/denied.
 
 ### Linking a person to a run
@@ -271,8 +273,8 @@ writes the run id (or the backfill id) into the same line, to be joined with the
   from the query and looks each result up by its key.
 - What is taken from a response: the `__typename` of each result, ids (`runId`, `backfillId`), and whether
   there are `errors`. **Never the whole response** (it can hold a run's config). The message of an error is
-  kept **cut to 200 characters** (decided 2026-12-01; the length is a setting): it can hold a secret, and
-  it is what one looks for after a failure.
+  kept: the first 200 characters in the line, and the whole message in `overflow` lines (see "What a line
+  says"); it is what one looks for after a failure.
 - GraphQL answers with 200 when it fails, so success is read from the body, not from the status.
 - A response is read only for mutations and the REST posts, up to a size limit of **1 MB** (a larger one is
   recorded as `response_too_large`; the limit is a setting), and the body is passed on unchanged. The gate

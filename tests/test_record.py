@@ -435,11 +435,14 @@ def test_each_cut_field_gets_its_own_parts() -> None:
         assert rebuild(lines, name) == value
 
 
-def test_an_error_message_is_cut_by_policy_and_has_no_overflow() -> None:
-    lines = overflow(error_message="secret" * 100)
+def test_an_error_message_that_was_cut_can_be_rebuilt_whole() -> None:
+    message = "connection to postgresql://user:pass@db failed: " + "x" * 5000
 
-    assert lines == []
-    assert parsed(error_message="secret" * 100)["truncated"] == ["error_message"]
+    lines = overflow(error_message=message)
+
+    assert rebuild(lines, "error_message") == message
+    assert parsed(error_message=message)["error_message"] == message[:MAX_ERROR_MESSAGE]
+    assert parsed(error_message=message)["truncated"] == ["error_message"]
 
 
 def test_a_value_too_large_to_keep_leaves_its_size_and_its_hash_and_says_so() -> None:
