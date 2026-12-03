@@ -535,7 +535,11 @@ def test_everything_that_was_moved_can_be_rebuilt_from_the_overflow_lines() -> N
 
     assert record["truncated"], "the nastiest event must have cut something"
     for name in record["truncated"]:
-        expected = list(nasty.targets) if name == "targets" else getattr(nasty, name)
+        # Written from what nastiest() was given, not read back from the event: a value
+        # taken from the code under test could not tell that the code lost something.
+        expected = (
+            [EMOJI * 300] * (MAX_TARGETS + 20) if name == "targets" else EMOJI * 1000
+        )
         assert rebuild(lines, name) == expected, name
 
 
