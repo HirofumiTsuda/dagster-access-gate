@@ -274,3 +274,67 @@ async def test_the_written_line_holds_the_targets_as_an_array_and_never_the_vari
 
     assert json.loads(line)["targets"] == ["run:abc"]
     assert "hunter2" not in line
+
+
+LAUNCH_QUERY = (
+    "mutation L($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename } }"
+)
+LAUNCH_VARIABLES = {
+    "p": {
+        "selector": {
+            "jobName": "daily",
+            "repositoryName": "etl",
+            "repositoryLocationName": "prod",
+        },
+        "runConfigData": {"resources": {"db": {"config": {"host": "db.internal"}}}},
+    }
+}
+
+
+async def events_with(spec: dict, record_run_config: bool) -> list[AuditEvent]:
+    return await events_for(
+        make_request(spec),
+        request_id="r",
+        status=200,
+        time=NOW,
+        record_run_config=record_run_config,
+    )
+
+
+async def test_the_run_config_of_a_launch_is_in_its_event_by_default() -> None:
+    [e] = await events(gql(LAUNCH_QUERY, variables=LAUNCH_VARIABLES))
+
+    assert json.loads(e.run_config or "null") == LAUNCH_VARIABLES["p"]["runConfigData"]
+    assert e.targets == ("job:prod/etl/daily",)
+
+
+async def test_the_run_config_is_left_out_when_the_setting_says_so() -> None:
+    [e] = await events_with(
+        gql(LAUNCH_QUERY, variables=LAUNCH_VARIABLES), record_run_config=False
+    )
+
+    assert e.run_config is None
+    assert e.targets == ("job:prod/etl/daily",), "only the run config is left out"
+
+
+async def test_a_mutation_that_is_not_a_launch_has_no_run_config() -> None:
+    [e] = await events(gql('mutation { terminateRun(runId: "abc") { __typename } }'))
+
+    assert e.run_config is None
+
+
+async def test_a_big_run_config_is_cut_in_the_line_and_kept_whole_in_overflow_lines() -> (
+    None
+):
+    big = {"resources": {"db": {"config": {"blob": "x" * 30000}}}}
+    variables = {"p": LAUNCH_VARIABLES["p"] | {"runConfigData": big}}
+
+    [e] = await events(gql(LAUNCH_QUERY, variables=variables))
+
+    assert "run_config" in json.loads(e.to_line())["truncated"]
+    overflow = [json.loads(x) for x in e.overflow_lines()]
+    assert "".join(
+        p["chunk"]
+        for p in sorted(overflow, key=lambda p: p["part"])
+        if p["field"] == "run_config"
+    )

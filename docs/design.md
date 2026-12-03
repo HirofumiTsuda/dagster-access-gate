@@ -276,8 +276,16 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   keeps the run config in its own database (`run_body` of the `runs` table, read in the sources of 1.13.31)
   and shows it in the UI, so the record does not make a secret more public than Dagster already does. Not
   putting a password in a run config is a matter of operation (Dagster advises `EnvVar`), and the README says
-  so in one line. The config is cut to a limit (8 KB, a setting) and it can be turned
-  off (`record_run_config`, on by default).
+  so in one line. The config is cut in the line to a limit (8 KB, `DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG`) and the
+  whole of it is kept in `overflow` lines, and it can be turned off (`DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG`,
+  on by default).
+  - Built 2026-12-03 for `launchRun`, `launchPipelineExecution`, the two re-executions,
+    `launchMultipleRuns` and `launchPartitionBackfill`. A string is kept as it was sent (YAML or JSON text);
+    an object is written as JSON, keys in the order that was sent. For `launchMultipleRuns` it is a JSON array,
+    one entry for each run and `null` for one with no config, so that it lines up with the jobs in `targets`.
+  - Tried against a real webserver with a 20 KB config: the line held the first 8192 characters and said
+    `truncated`, five `overflow` lines held the rest, and joined they were what had been sent. With the
+    setting off the line has `run_config` `null` and the targets are still there.
 - **Not recorded in version 1:** the other arguments that can hold free text (`tags`, `cursor`,
   `serializedMetadata`, `attributes`, `metadata`, `description`). The job name and the asset names of the
   other mutations are only what `targets` has.

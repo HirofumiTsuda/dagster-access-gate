@@ -44,3 +44,24 @@ def test_without_an_upstream_the_server_exits_with_a_message(
         server.main()
 
     assert "DAGSTER_ACCESS_GATE_UPSTREAM" in str(exit_info.value)
+
+
+def test_the_settings_of_the_run_config_reach_the_app_and_the_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_create_app(upstream: str, **kwargs: object) -> str:
+        seen.update(kwargs)
+        return "app"
+
+    monkeypatch.setenv("DAGSTER_ACCESS_GATE_UPSTREAM", "http://127.0.0.1:3000")
+    monkeypatch.setenv("DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG", "false")
+    monkeypatch.setenv("DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG", "1234")
+    monkeypatch.setattr(server, "create_app", fake_create_app)
+    monkeypatch.setattr(server.uvicorn, "run", lambda app, **kwargs: None)
+
+    server.main()
+
+    assert seen["record_run_config"] is False
+    assert seen["audit"].max_run_config == 1234  # type: ignore[attr-defined]

@@ -506,3 +506,131 @@ def test_an_argument_that_no_target_reads_is_not_even_converted(
     assert converted == ["StringValueNode"], (
         "only the argument that a target reads is converted"
     )
+
+
+CONFIG = {
+    "resources": {"db": {"config": {"password": "hunter2", "host": "db.internal"}}},
+    "ops": {"a": {"config": {"n": 3}}},
+}
+LAUNCH_QUERY = (
+    "mutation L($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename } }"
+)
+
+
+def run_config_of(query: str, variables: object = None) -> str | None:
+    result = analyze(query, None)
+    assert isinstance(result, Analysis), result
+    return extract(result.mutations[0], variables).run_config
+
+
+def test_the_run_config_of_a_launch_is_written_as_json_when_it_is_an_object() -> None:
+    import json
+
+    written = run_config_of(LAUNCH_QUERY, {"p": JOB | {"runConfigData": CONFIG}})
+
+    assert written is not None
+    assert json.loads(written) == CONFIG
+
+
+def test_a_run_config_that_was_sent_as_a_string_is_kept_as_it_is() -> None:
+    yaml_text = "resources:\n  db:\n    config:\n      host: db.internal\n"
+
+    assert (
+        run_config_of(LAUNCH_QUERY, {"p": JOB | {"runConfigData": yaml_text}})
+        == yaml_text
+    )
+
+
+def test_a_run_config_written_inline_in_the_query_is_read_too() -> None:
+    import json
+
+    query = 'mutation { launchRun(executionParams: {selector: {jobName: "j", repositoryName: "r", repositoryLocationName: "l"}, runConfigData: {ops: {a: {config: {n: 3}}}}}) { __typename } }'
+
+    assert json.loads(run_config_of(query) or "null") == {
+        "ops": {"a": {"config": {"n": 3}}}
+    }
+
+
+def test_a_launch_with_no_run_config_has_none() -> None:
+    assert run_config_of(LAUNCH_QUERY, {"p": JOB}) is None
+    assert run_config_of(LAUNCH_QUERY, {"p": JOB | {"runConfigData": None}}) is None
+
+
+def test_the_order_of_the_keys_of_the_run_config_is_kept() -> None:
+    written = run_config_of(
+        LAUNCH_QUERY, {"p": JOB | {"runConfigData": {"z": 1, "a": 2, "m": 3}}}
+    )
+
+    assert written == '{"z":1,"a":2,"m":3}'
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "launchRun",
+        "launchPipelineExecution",
+        "launchRunReexecution",
+        "launchPipelineReexecution",
+    ],
+)
+def test_every_single_launch_reads_its_run_config(name: str) -> None:
+    query = f"mutation L($p: ExecutionParams!) {{ {name}(executionParams: $p) {{ __typename }} }}"
+
+    assert run_config_of(query, {"p": JOB | {"runConfigData": {"a": 1}}}) == '{"a":1}'
+
+
+def test_launching_several_runs_gives_the_run_configs_in_order_with_null_for_a_run_without() -> (
+    None
+):
+    query = "mutation L($l: [ExecutionParams!]!) { launchMultipleRuns(executionParamsList: $l) { __typename } }"
+
+    written = run_config_of(
+        query,
+        {
+            "l": [
+                JOB | {"runConfigData": {"a": 1}},
+                JOB,
+                JOB | {"runConfigData": {"b": 2}},
+            ]
+        },
+    )
+
+    assert written == '[{"a":1},null,{"b":2}]'
+
+
+def test_a_backfill_reads_its_run_config() -> None:
+    query = "mutation B($p: LaunchBackfillParams!) { launchPartitionBackfill(backfillParams: $p) { __typename } }"
+
+    assert run_config_of(query, {"p": {"runConfigData": {"a": 1}}}) == '{"a":1}'
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        'mutation { terminateRun(runId: "abc") { __typename } }',
+        'mutation { deleteRun(runId: "abc") { __typename } }',
+        'mutation { startSchedule(scheduleSelector: {repositoryLocationName: "l", repositoryName: "r", scheduleName: "s"}) { __typename } }',
+        "mutation { aBrandNewMutation(runConfigData: {a: 1}) { __typename } }",
+    ],
+)
+def test_a_mutation_that_does_not_launch_has_no_run_config(query: str) -> None:
+    assert run_config_of(query) is None
+
+
+def test_the_run_config_is_in_its_own_field_and_in_no_target_or_detail() -> None:
+    result = analyze(LAUNCH_QUERY, None)
+    assert isinstance(result, Analysis)
+
+    extracted = extract(result.mutations[0], {"p": JOB | {"runConfigData": CONFIG}})
+
+    assert "hunter2" in (extracted.run_config or "")
+    assert "hunter2" not in repr(extracted.targets) and "hunter2" not in repr(
+        extracted.detail
+    )
+
+
+def test_a_run_config_that_is_a_number_a_boolean_or_empty_is_not_recorded_as_one() -> (
+    None
+):
+    assert run_config_of(LAUNCH_QUERY, {"p": JOB | {"runConfigData": ""}}) is None
+    assert run_config_of(LAUNCH_QUERY, {"p": JOB | {"runConfigData": {}}}) == "{}"

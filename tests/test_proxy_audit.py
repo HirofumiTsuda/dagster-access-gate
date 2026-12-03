@@ -188,3 +188,67 @@ def test_the_stdout_log_writes_to_the_current_stdout_by_default(
     )
 
     assert json.loads(capsys.readouterr().out)["request_id"] == "r"
+
+
+LAUNCH = json.dumps(
+    {
+        "query": "mutation L($p: ExecutionParams!) { launchRun(executionParams: $p) { __typename } }",
+        "variables": {
+            "p": {
+                "selector": {
+                    "jobName": "daily",
+                    "repositoryName": "etl",
+                    "repositoryLocationName": "prod",
+                },
+                "runConfigData": {"ops": {"a": {"config": {"n": 3}}}},
+            }
+        },
+    }
+)
+
+
+async def test_a_launch_through_the_gate_records_its_run_config(
+    upstream_url: str,
+) -> None:
+    audit = ListAuditLog()
+    async with gate(create_app(upstream_url, audit=audit)) as client:
+        await client.post("/graphql", content=LAUNCH, headers=JSON)
+
+    [e] = audit.events
+    assert json.loads(e.run_config or "null") == {"ops": {"a": {"config": {"n": 3}}}}
+
+
+async def test_a_launch_through_the_gate_leaves_the_run_config_out_when_told_to(
+    upstream_url: str,
+) -> None:
+    audit = ListAuditLog()
+    async with gate(
+        create_app(upstream_url, audit=audit, record_run_config=False)
+    ) as client:
+        response = await client.post("/graphql", content=LAUNCH, headers=JSON)
+
+    assert response.status_code == 200
+    [e] = audit.events
+    assert e.run_config is None
+    assert e.targets == ("job:prod/etl/daily",)
+
+
+def test_the_stdout_log_cuts_the_run_config_at_its_own_limit() -> None:
+    from datetime import UTC, datetime
+
+    stream = io.StringIO()
+    event = AuditEvent(
+        event_type=EventType.MUTATION,
+        time=datetime(2026, 12, 3, tzinfo=UTC),
+        request_id="r",
+        run_config="c" * 500,
+    )
+
+    StdoutAuditLog(stream, max_run_config=100).emit(event)
+
+    lines = [json.loads(x) for x in stream.getvalue().splitlines()]
+    assert lines[0]["run_config"] == "c" * 100
+    assert lines[0]["truncated"] == ["run_config"]
+    assert any(
+        x["event_type"] == "overflow" and x["field"] == "run_config" for x in lines
+    )

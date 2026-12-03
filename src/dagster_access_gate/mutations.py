@@ -65,12 +65,21 @@ class TargetSpec:
 
 
 @dataclass(frozen=True)
+class RunConfigSpec:
+    """Where the run config of a launch is: a path, and `each` for a list of launches."""
+
+    path: str
+    each: str | None = None
+
+
+@dataclass(frozen=True)
 class Entry:
     category: Category
     role: Role
     targets: tuple[TargetSpec, ...] = ()
     # Paths of the arguments whose value is a short change, written `name=value`.
     detail: tuple[str, ...] = ()
+    run_config: RunConfigSpec | None = None
 
 
 # A mutation that the table does not know needs the highest role: the table is
@@ -99,6 +108,7 @@ def _entry(raw: dict[str, Any]) -> Entry:
             for t in raw.get("targets", [])
         ),
         tuple(raw.get("detail", [])),
+        RunConfigSpec(**raw["run_config"]) if "run_config" in raw else None,
     )
 
 
