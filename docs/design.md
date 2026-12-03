@@ -337,6 +337,28 @@ writes the run id (or the backfill id) into the same line, to be joined with the
   an integration test checks that on each supported version, and a response that is compressed anyway is
   recorded as `unreadable`, not decoded. A response that arrives in chunks is buffered up to the limit.
   (decided 2026-12-01)
+  - **Built 2026-12-03.** The events of a request are made before it is sent (the plan), the answer is read
+    only when the plan holds a mutation or a REST post, and the events are completed from it. A read-only query
+    and everything else is streamed as it comes. The limit is `DAGSTER_ACCESS_GATE_MAX_RESPONSE` (1 MiB).
+  - An answer that is read is passed on whole and unchanged, its headers too (several `Set-Cookie` included).
+    One that is **over the limit** (by its `Content-Length`, or because it grows past it) is passed on whole:
+    what was already taken and the rest are streamed one after the other. The line says `outcome` `unknown` and
+    `reason` `response_too_large`. One that is **compressed** is not decoded and not read: `response_compressed`.
+    One that is **not JSON**: `response_not_json`. A request that the gate answered itself because the upstream
+    did not (502, 504): `no_response`. `outcome` is `unknown` in all of these; the targets of the request stay.
+  - **A result is found by the key the response uses**, which is the alias when the query gave one. From it the
+    gate takes the `__typename`, the message of an error, and every `runId` and `backfillId` (at most eight
+    levels deep and 1000 of them; nothing else). An error with a `path` belongs to the mutation that it names;
+    one without a path belongs to every mutation of the request. A run that is already a target is not added
+    twice. `outcome` is `success` or `error` by how the result type ends (`Success`, `Accepted`, `Result`;
+    `Error`, `Failure`, `Invalid`, `NotFound`, `NotSupported`, `Conflict`), and a test fails when a result type
+    of the installed Dagster is neither (a person looks at a new one). A result that is a boolean worked; one
+    that says nothing of its type and has no id is `unknown`.
+  - **A REST post** is a success below 400 and an error from 400, with the `error` of the answer as the message.
+  - **Tried against a real `dagster-webserver` 1.13.31** with a small job: `launchRun` gave `LaunchRunSuccess`
+    and the run id of the line was the one the client got; a launch with a run config that does not validate
+    gave `error` and `RunConfigValidationInvalid`; `deleteRun` gave `DeletePipelineRunSuccess` with the same
+    run id as a target, so a launch and its deletion are joined by `run:<id>`.
 - A stronger way, **not in v1:** the gate adds the user as a tag of the run (`executionMetadata.tags`), so
   that the run itself says who started it, in the UI too. It rewrites a request, and a tag that the user
   sent has to be overwritten. Only after the rest is trusted.

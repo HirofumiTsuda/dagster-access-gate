@@ -139,16 +139,16 @@ Depends on: S2, S5. Decide first: D8.
 As the owner of the audit, I want the line of a launch to carry the id of the run it made, so that a run can be
 tied to a person.
 
-- [ ] The response of a mutation (and of the REST posts) is read, up to **1 MB** (a larger one is recorded as
+- [x] The response of a mutation (and of the REST posts) is read, up to **1 MB** (a larger one is recorded as
       `response_too_large`), and passed on unchanged.
-- [ ] From it: the `__typename` of each result, `runId` / `backfillId`, and whether there are `errors`; the
+- [x] From it: the `__typename` of each result, `runId` / `backfillId`, and whether there are `errors`; the
       message of an error is kept (200 characters in the line, the whole in `overflow` lines). Never the
       whole response.
-- [ ] A result is found by the **alias** that the query used; two mutations in one request, and a partial
+- [x] A result is found by the **alias** that the query used; two mutations in one request, and a partial
       failure, are tied to the right ids (tests).
-- [ ] A response that is compressed anyway is recorded `unreadable` (not decoded).
+- [x] A response that is compressed anyway is recorded as such (`response_compressed`, not decoded).
 - [ ] With a real Dagster: **launching a run through the gate puts its run id in the line**, on each
-      supported version.
+      supported version. (Tried on 1.13.31, 2026-12-03: yes. The other versions come with S10.)
 
 Depends on: S6.
 

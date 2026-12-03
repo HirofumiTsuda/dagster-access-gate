@@ -167,3 +167,29 @@ def test_a_target_kind_is_one_of_the_known_kinds() -> None:
     kinds = {spec.kind for entry in table().values() for spec in entry.targets}
 
     assert kinds <= set(TargetKind)
+
+
+def _result_types() -> set[str]:
+    from graphql import GraphQLObjectType, GraphQLUnionType
+
+    names: set[str] = set()
+    for field in create_schema().graphql_schema.mutation_type.fields.values():
+        named = get_named_type(field.type)
+        if isinstance(named, GraphQLUnionType):
+            names.update(t.name for t in named.types)
+        elif isinstance(named, GraphQLObjectType):
+            names.add(named.name)
+    return names
+
+
+def test_every_result_type_of_the_installed_dagster_is_known_to_be_a_success_or_an_error() -> (
+    None
+):
+    from dagster_access_gate.record import Outcome
+    from dagster_access_gate.results import classify
+
+    unknown = sorted(n for n in _result_types() if classify(n) is Outcome.UNKNOWN)
+
+    assert unknown == [], (
+        f"these result types are neither a success nor an error to the gate: {unknown}"
+    )
