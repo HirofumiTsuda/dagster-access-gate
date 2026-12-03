@@ -137,16 +137,23 @@ class AuditEvent:
     def to_lines(self, max_run_config: int = MAX_RUN_CONFIG) -> list[str]:
         return [self.to_line(max_run_config), *self.overflow_lines(max_run_config)]
 
+    def cuttable(self) -> dict[str, Any]:
+        """The value of every field that may be cut, by name, as it was given."""
+        values = {name: getattr(self, name) for name in _CUTTABLE_ORDER}
+        values["targets"] = list(self.targets)
+        return values
+
     def _build(self, max_run_config: int) -> tuple[dict[str, Any], dict[str, object]]:
         limits = {name: MAX_STRING for name in _TEXT_FIELDS}
         limits["error_message"] = MAX_ERROR_MESSAGE
         limits["run_config"] = max_run_config
 
+        given = self.cuttable()
         values: dict[str, Any] = {}
         # The whole original of every field that the line does not hold whole.
         originals: dict[str, object] = {}
         for name in _TEXT_FIELDS:
-            original = getattr(self, name)
+            original = given[name]
             if original is not None and len(original) > limits[name]:
                 originals[name] = original
                 values[name] = original[: limits[name]]
@@ -163,19 +170,18 @@ class AuditEvent:
             shrink = self._largest_that_can_shrink(values)
             if shrink is None:
                 break
-            originals[shrink] = (
-                list(self.targets) if shrink == "targets" else getattr(self, shrink)
-            )
+            originals[shrink] = given[shrink]
             values[shrink] = _minimal(shrink, originals[shrink])
             record = self._record(values, originals)
         return record, originals
 
     def _largest_that_can_shrink(self, values: dict[str, Any]) -> str | None:
         best: tuple[int, str] | None = None
+        given = self.cuttable()
         for name in _CUTTABLE_ORDER:
             if name in _FIXED or values[name] is None:
                 continue
-            original = list(self.targets) if name == "targets" else getattr(self, name)
+            original = given[name]
             written = len(json.dumps(values[name]))
             if written > len(json.dumps(_minimal(name, original))) and (
                 best is None or written > best[0]

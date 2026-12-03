@@ -535,8 +535,7 @@ def test_everything_that_was_moved_can_be_rebuilt_from_the_overflow_lines() -> N
 
     assert record["truncated"], "the nastiest event must have cut something"
     for name in record["truncated"]:
-        expected = list(nasty.targets) if name == "targets" else getattr(nasty, name)
-        assert rebuild(lines, name) == expected, name
+        assert rebuild(lines, name) == nasty.cuttable()[name], name
 
 
 def test_every_cut_field_is_named_in_truncated_and_none_is_named_without_a_cut() -> (
