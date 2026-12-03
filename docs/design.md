@@ -213,24 +213,38 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
 | `category` | From `mutations.json` (`launch`, `terminate`, `delete`, `backfill`, `schedule`, `sensor`, `asset`, `partition`, `concurrency`, `workspace`, `component`, `ui`, `other`). |
 | `outcome` | `success`, `error` or `unknown` (the answer could not be read: too large, compressed, not JSON). |
 | `result_type` | The `__typename` of this mutation's result (`TerminateRunSuccess`, `RunNotFoundError`, `PythonError` ...). |
-| `run_id`, `backfill_id` | From the result, else `null`. This is what ties a person to a run. |
-| `target_name`, `target_repository`, `target_location` | What a schedule or sensor mutation acted on, from the selector in its arguments (`scheduleName` or `sensorName`, `repositoryName`, `repositoryLocationName`), else `null`. |
-| `target_id` | The id that a mutation was given when it has no selector: `stopRunningSchedule` and `stopSensor` take ids only (`id`, `scheduleOriginId`, `jobOriginId` ...), else `null`. |
-| `new_value` | For `setAutoMaterializePaused` only: `true` or `false` (the `paused` argument), else `null`. |
+| `targets` | **What it acted on**: an array of strings, each `kind:name`. See below. |
+| `detail` | A short change that is not a target: `paused=true` for `setAutoMaterializePaused`, `limit=5` for `setConcurrencyLimit`, else `null`. |
+| `run_config` | For a launch only: the run config that was sent, as a string, cut to a limit. See below. |
+| `config_truncated` | `true` when `run_config` was cut. |
 | `error_message` | Cut to 200 characters, else `null`. |
 | `reason` | On `unreadable` and `unauthenticated` lines: why (`syntax_error`, `no_token`, ...). |
 
-- **Who turned a schedule or a sensor on or off is recorded** (decided 2026-12-03). The operation says which
-  way (`startSchedule` or `stopRunningSchedule`), and the target fields say which one. Tried against the
-  schema of Dagster 1.13.31: the mutations that turn something on take a selector with names; the two that
-  turn something off take **ids only**, so a stop line carries `target_id`, and the name of the schedule or
-  sensor only if the response has it (the client chooses what to ask for, so it is not guaranteed).
+- **`targets`** (decided 2026-12-03) lists what the mutation acted on, so that one query answers "what
+  happened to run X". The kinds: `run:<id>`, `backfill:<id>`, `job:<location>/<repository>/<job>`,
+  `schedule:<location>/<repository>/<name>`, `sensor:<location>/<repository>/<name>`,
+  `asset:<path joined by />`, `partition:<definition>/<key>`, `location:<name>`, `concurrency:<key>`,
+  `component:<id>`. The ids that a result holds (the run a launch made, the backfill) are added as `run:` and
+  `backfill:`, and the category tells "started" from "stopped". A mutation can have several targets
+  (`terminateRuns`, `wipeAssets`); the array and each string are cut to a limit.
+- **Who turned a schedule or a sensor on or off is recorded.** Tried against the schema of Dagster 1.13.31:
+  the mutations that turn them on take a selector with names (`schedule:...`); the two that turn them off
+  take **ids only**, so a stop line has `schedule_id:<id>` or `sensor_id:<id>`, and the name only if the
+  response has it (the client chooses what to ask for, so it is not guaranteed).
 - **Where the targets are read:** `mutations.json` says, for each mutation, which argument and which key
-  hold each target (`scheduleSelector.scheduleName` ...). An argument can be written inline in the query or
-  given in `variables`; the gate reads **only the listed keys** from either place. **Never the whole
-  `variables`.** A test fails when a listed argument does not exist in the installed Dagster's schema.
-- **Other mutations** record the run id and the backfill id only in version 1. The job name and the asset
-  names are left for later; the asset key of a REST post is already in `path`.
+  hold each kind of target (`scheduleSelector.scheduleName` ...). An argument can be written inline in the
+  query or given in `variables`; the gate reads **only the listed keys** from either place. A test fails
+  when a listed argument does not exist in the installed Dagster's schema.
+- **The run config is recorded for a launch** (`launchRun`, `launchPipelineExecution`,
+  `launchMultipleRuns` and the re-executions), so that "with what config" survives `deleteRun`: Dagster
+  keeps the run config in its own database (`run_body` of the `runs` table, read in the sources of 1.13.31)
+  and shows it in the UI, so the record does not make a secret more public than Dagster already does. Not
+  putting a password in a run config is a matter of operation (Dagster advises `EnvVar`), and the README says
+  so in one line. The config is cut to a limit (8 KB, a setting) with `config_truncated`, and it can be turned
+  off (`record_run_config`, on by default).
+- **Not recorded in version 1:** the other arguments that can hold free text (`tags`, `cursor`,
+  `serializedMetadata`, `attributes`, `metadata`, `description`). The job name and the asset names of the
+  other mutations are only what `targets` has.
 - Every string is cut to a length limit (256 characters; `error_message` 200), so that one line stays small.
 - In `enforce`, also the role and allowed/denied.
 
