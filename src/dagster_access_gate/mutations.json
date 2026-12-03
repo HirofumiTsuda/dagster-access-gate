@@ -2,47 +2,270 @@
   "mutations": {
     "launchRun": {
       "category": "launch",
-      "role": "LAUNCHER"
+      "role": "LAUNCHER",
+      "targets": [
+        {
+          "kind": "job",
+          "parts": [
+            [
+              "executionParams.selector.repositoryLocationName"
+            ],
+            [
+              "executionParams.selector.repositoryName"
+            ],
+            [
+              "executionParams.selector.jobName",
+              "executionParams.selector.pipelineName"
+            ]
+          ]
+        },
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "path[]"
+            ]
+          ],
+          "each": "executionParams.selector.assetSelection"
+        }
+      ]
     },
     "launchPipelineExecution": {
       "category": "launch",
-      "role": "LAUNCHER"
+      "role": "LAUNCHER",
+      "targets": [
+        {
+          "kind": "job",
+          "parts": [
+            [
+              "executionParams.selector.repositoryLocationName"
+            ],
+            [
+              "executionParams.selector.repositoryName"
+            ],
+            [
+              "executionParams.selector.jobName",
+              "executionParams.selector.pipelineName"
+            ]
+          ]
+        },
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "path[]"
+            ]
+          ],
+          "each": "executionParams.selector.assetSelection"
+        }
+      ]
     },
     "launchRunReexecution": {
       "category": "launch",
-      "role": "LAUNCHER"
+      "role": "LAUNCHER",
+      "targets": [
+        {
+          "kind": "job",
+          "parts": [
+            [
+              "executionParams.selector.repositoryLocationName"
+            ],
+            [
+              "executionParams.selector.repositoryName"
+            ],
+            [
+              "executionParams.selector.jobName",
+              "executionParams.selector.pipelineName"
+            ]
+          ]
+        },
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "path[]"
+            ]
+          ],
+          "each": "executionParams.selector.assetSelection"
+        },
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "reexecutionParams.parentRunId"
+            ]
+          ]
+        }
+      ]
     },
     "launchPipelineReexecution": {
       "category": "launch",
-      "role": "LAUNCHER"
+      "role": "LAUNCHER",
+      "targets": [
+        {
+          "kind": "job",
+          "parts": [
+            [
+              "executionParams.selector.repositoryLocationName"
+            ],
+            [
+              "executionParams.selector.repositoryName"
+            ],
+            [
+              "executionParams.selector.jobName",
+              "executionParams.selector.pipelineName"
+            ]
+          ]
+        },
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "path[]"
+            ]
+          ],
+          "each": "executionParams.selector.assetSelection"
+        },
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "reexecutionParams.parentRunId"
+            ]
+          ]
+        }
+      ]
     },
     "launchMultipleRuns": {
       "category": "launch",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "job",
+          "parts": [
+            [
+              "selector.repositoryLocationName"
+            ],
+            [
+              "selector.repositoryName"
+            ],
+            [
+              "selector.jobName",
+              "selector.pipelineName"
+            ]
+          ],
+          "each": "executionParamsList"
+        }
+      ]
     },
     "terminateRun": {
       "category": "terminate",
-      "role": "LAUNCHER"
+      "role": "LAUNCHER",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "runId"
+            ]
+          ]
+        }
+      ]
     },
     "terminatePipelineExecution": {
       "category": "terminate",
-      "role": "LAUNCHER"
+      "role": "LAUNCHER",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "runId"
+            ]
+          ]
+        }
+      ]
     },
     "terminateRuns": {
       "category": "terminate",
-      "role": "LAUNCHER"
+      "role": "LAUNCHER",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "."
+            ]
+          ],
+          "each": "runIds"
+        }
+      ]
     },
     "deleteRun": {
       "category": "delete",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "runId"
+            ]
+          ]
+        }
+      ]
     },
     "deletePipelineRun": {
       "category": "delete",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "runId"
+            ]
+          ]
+        }
+      ]
     },
     "launchPartitionBackfill": {
       "category": "backfill",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "partition_set",
+          "parts": [
+            [
+              "backfillParams.selector.repositorySelector.repositoryLocationName"
+            ],
+            [
+              "backfillParams.selector.repositorySelector.repositoryName"
+            ],
+            [
+              "backfillParams.selector.partitionSetName"
+            ]
+          ]
+        },
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "assetKey.path[]"
+            ]
+          ],
+          "each": "backfillParams.partitionsByAssets"
+        },
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "path[]"
+            ]
+          ],
+          "each": "backfillParams.assetSelection"
+        }
+      ]
     },
     "launchBackfill": {
       "category": "backfill",
@@ -50,95 +273,375 @@
     },
     "reexecutePartitionBackfill": {
       "category": "backfill",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "reexecutionParams.parentRunId"
+            ]
+          ]
+        }
+      ]
     },
     "cancelPartitionBackfill": {
       "category": "backfill",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "backfill",
+          "parts": [
+            [
+              "backfillId"
+            ]
+          ]
+        }
+      ]
     },
     "resumePartitionBackfill": {
       "category": "backfill",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "backfill",
+          "parts": [
+            [
+              "backfillId"
+            ]
+          ]
+        }
+      ]
     },
     "startSchedule": {
       "category": "schedule",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "schedule",
+          "parts": [
+            [
+              "scheduleSelector.repositoryLocationName"
+            ],
+            [
+              "scheduleSelector.repositoryName"
+            ],
+            [
+              "scheduleSelector.scheduleName"
+            ]
+          ]
+        }
+      ]
     },
     "stopRunningSchedule": {
       "category": "schedule",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "schedule_id",
+          "parts": [
+            [
+              "id",
+              "scheduleOriginId",
+              "scheduleSelectorId"
+            ]
+          ]
+        }
+      ]
     },
     "resetSchedule": {
       "category": "schedule",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "schedule",
+          "parts": [
+            [
+              "scheduleSelector.repositoryLocationName"
+            ],
+            [
+              "scheduleSelector.repositoryName"
+            ],
+            [
+              "scheduleSelector.scheduleName"
+            ]
+          ]
+        }
+      ]
     },
     "scheduleDryRun": {
       "category": "schedule",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "schedule",
+          "parts": [
+            [
+              "selectorData.repositoryLocationName"
+            ],
+            [
+              "selectorData.repositoryName"
+            ],
+            [
+              "selectorData.scheduleName"
+            ]
+          ]
+        }
+      ]
     },
     "startSensor": {
       "category": "sensor",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "sensor",
+          "parts": [
+            [
+              "sensorSelector.repositoryLocationName"
+            ],
+            [
+              "sensorSelector.repositoryName"
+            ],
+            [
+              "sensorSelector.sensorName"
+            ]
+          ]
+        }
+      ]
     },
     "stopSensor": {
       "category": "sensor",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "sensor_id",
+          "parts": [
+            [
+              "id",
+              "jobOriginId",
+              "jobSelectorId"
+            ]
+          ]
+        }
+      ]
     },
     "resetSensor": {
       "category": "sensor",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "sensor",
+          "parts": [
+            [
+              "sensorSelector.repositoryLocationName"
+            ],
+            [
+              "sensorSelector.repositoryName"
+            ],
+            [
+              "sensorSelector.sensorName"
+            ]
+          ]
+        }
+      ]
     },
     "setSensorCursor": {
       "category": "sensor",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "sensor",
+          "parts": [
+            [
+              "sensorSelector.repositoryLocationName"
+            ],
+            [
+              "sensorSelector.repositoryName"
+            ],
+            [
+              "sensorSelector.sensorName"
+            ]
+          ]
+        }
+      ]
     },
     "sensorDryRun": {
       "category": "sensor",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "sensor",
+          "parts": [
+            [
+              "selectorData.repositoryLocationName"
+            ],
+            [
+              "selectorData.repositoryName"
+            ],
+            [
+              "selectorData.sensorName"
+            ]
+          ]
+        }
+      ]
     },
     "wipeAssets": {
       "category": "asset",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "assetKey.path[]"
+            ]
+          ],
+          "each": "assetPartitionRanges"
+        }
+      ]
     },
     "reportRunlessAssetEvents": {
       "category": "asset",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "eventParams.assetKey.path[]"
+            ]
+          ]
+        }
+      ]
     },
     "reportAssetCheckEvaluations": {
       "category": "asset",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "asset",
+          "parts": [
+            [
+              "eventParams.assetKey.path[]"
+            ]
+          ]
+        }
+      ]
     },
     "setAutoMaterializePaused": {
       "category": "asset",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "detail": [
+        "paused"
+      ]
     },
     "addDynamicPartition": {
       "category": "partition",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "partition",
+          "parts": [
+            [
+              "partitionsDefName"
+            ],
+            [
+              "partitionKey"
+            ]
+          ]
+        }
+      ]
     },
     "deleteDynamicPartitions": {
       "category": "partition",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "partition",
+          "parts": [
+            [
+              "$partitionsDefName"
+            ],
+            [
+              "."
+            ]
+          ],
+          "each": "partitionKeys"
+        }
+      ]
     },
     "setConcurrencyLimit": {
       "category": "concurrency",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "concurrency",
+          "parts": [
+            [
+              "concurrencyKey"
+            ]
+          ]
+        }
+      ],
+      "detail": [
+        "limit"
+      ]
     },
     "deleteConcurrencyLimit": {
       "category": "concurrency",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "concurrency",
+          "parts": [
+            [
+              "concurrencyKey"
+            ]
+          ]
+        }
+      ]
     },
     "freeConcurrencySlots": {
       "category": "concurrency",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "runId"
+            ]
+          ]
+        }
+      ]
     },
     "freeConcurrencySlotsForRun": {
       "category": "concurrency",
-      "role": "EDITOR"
+      "role": "EDITOR",
+      "targets": [
+        {
+          "kind": "run",
+          "parts": [
+            [
+              "runId"
+            ]
+          ]
+        }
+      ]
     },
     "reloadRepositoryLocation": {
       "category": "workspace",
-      "role": "ADMIN"
+      "role": "ADMIN",
+      "targets": [
+        {
+          "kind": "location",
+          "parts": [
+            [
+              "repositoryLocationName"
+            ]
+          ]
+        }
+      ]
     },
     "reloadWorkspace": {
       "category": "workspace",
@@ -146,19 +649,68 @@
     },
     "shutdownRepositoryLocation": {
       "category": "workspace",
-      "role": "ADMIN"
+      "role": "ADMIN",
+      "targets": [
+        {
+          "kind": "location",
+          "parts": [
+            [
+              "repositoryLocationName"
+            ]
+          ]
+        }
+      ]
     },
     "deleteAppManagedComponent": {
       "category": "component",
-      "role": "ADMIN"
+      "role": "ADMIN",
+      "targets": [
+        {
+          "kind": "component",
+          "parts": [
+            [
+              "locationName"
+            ],
+            [
+              "componentId"
+            ]
+          ]
+        }
+      ]
     },
     "setAppManagedComponent": {
       "category": "component",
-      "role": "ADMIN"
+      "role": "ADMIN",
+      "targets": [
+        {
+          "kind": "component",
+          "parts": [
+            [
+              "locationName"
+            ],
+            [
+              "componentId"
+            ]
+          ]
+        }
+      ]
     },
     "refreshComponentState": {
       "category": "component",
-      "role": "ADMIN"
+      "role": "ADMIN",
+      "targets": [
+        {
+          "kind": "component",
+          "parts": [
+            [
+              "locationName"
+            ],
+            [
+              "defsStateKey"
+            ]
+          ]
+        }
+      ]
     },
     "logTelemetry": {
       "category": "ui",

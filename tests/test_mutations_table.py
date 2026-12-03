@@ -3,6 +3,7 @@ from importlib import resources
 
 import pytest
 from dagster_graphql.schema import create_schema
+from graphql import GraphQLType, get_named_type
 
 from dagster_access_gate.mutations import Category, Role, lookup, table
 
@@ -31,7 +32,11 @@ def test_every_entry_has_a_known_category_and_role() -> None:
     )
 
     for name, entry in raw["mutations"].items():
-        assert set(entry) == {"category", "role"}, name
+        assert (
+            {"category", "role"}
+            <= set(entry)
+            <= {"category", "role", "targets", "detail"}
+        ), name
         assert entry["category"] in {c.value for c in Category}, name
         assert entry["role"] in {r.name for r in Role}, name
 
@@ -75,3 +80,85 @@ def test_launching_and_terminating_need_launcher_and_a_reload_needs_admin() -> N
     assert lookup("launchRun").role == Role.LAUNCHER
     assert lookup("terminateRun").role == Role.LAUNCHER
     assert lookup("reloadWorkspace").role == Role.ADMIN
+
+
+def _input_type(type_: GraphQLType) -> object:
+    return get_named_type(type_)
+
+
+def _path_exists_in_schema(mutation: str, path: str) -> bool:
+    """Does `path` (names joined by dots) lead to a field of the arguments of `mutation`?"""
+    from graphql import GraphQLInputObjectType
+
+    field = create_schema().graphql_schema.mutation_type.fields[mutation]
+    names = [n for n in path.lstrip("$").split(".") if n]
+    if not names:
+        return True
+    argument = field.args.get(names[0])
+    if argument is None:
+        return False
+    current = _input_type(argument.type)
+    for name in names[1:]:
+        if (
+            not isinstance(current, GraphQLInputObjectType)
+            or name not in current.fields
+        ):
+            return False
+        current = _input_type(current.fields[name].type)
+    return True
+
+
+def _spec_paths(name: str) -> list[tuple[str, str]]:
+    """Every (kind or detail, absolute path) that mutations.json says to read, for one mutation."""
+    entry = lookup(name)
+    found: list[tuple[str, str]] = []
+    for spec in entry.targets:
+        for alternatives in spec.parts:
+            for path in alternatives:
+                absolute = (
+                    path
+                    if path.startswith("$") or not spec.each
+                    else f"{spec.each}.{path}"
+                )
+                found.append(
+                    (spec.kind, absolute.removesuffix("[]").lstrip("$").strip("."))
+                )
+        if spec.each:
+            found.append((spec.kind, spec.each))
+    found.extend(("detail", path) for path in entry.detail)
+    return found
+
+
+@pytest.mark.parametrize("name", sorted(installed_mutations()))
+def test_every_argument_that_the_table_reads_exists_in_the_installed_dagster(
+    name: str,
+) -> None:
+    for kind, path in _spec_paths(name):
+        assert _path_exists_in_schema(name, path), (
+            f"{name}: {kind} reads {path!r}, which this Dagster does not have"
+        )
+
+
+def test_the_targets_that_the_table_reads_are_not_empty_for_the_mutations_that_act_on_something() -> (
+    None
+):
+    nothing = {
+        "reloadWorkspace",
+        "logTelemetry",
+        "setNuxSeen",
+        "setAutoMaterializePaused",
+    }
+
+    missing = sorted(
+        n for n in installed_mutations() - nothing if not lookup(n).targets
+    )
+
+    assert missing == [], f"these mutations have no target in mutations.json: {missing}"
+
+
+def test_a_target_kind_is_one_of_the_known_kinds() -> None:
+    from dagster_access_gate.mutations import TargetKind
+
+    kinds = {spec.kind for entry in table().values() for spec in entry.targets}
+
+    assert kinds <= set(TargetKind)

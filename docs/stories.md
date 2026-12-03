@@ -116,21 +116,21 @@ As the owner of the audit, I want a line for each action, so that I can say who 
 
 - [x] A JSON line is written to **stdout** for each mutation, each of the REST posts
       (`/report_asset_materialization|check|observation/{asset_key}`), each 401 and each `unreadable`.
-- [ ] **One line per mutation**, flat JSON, with the fields of `design.md` ("What a line says", schema version 1,
+- [x] **One line per mutation**, flat JSON, with the fields of `design.md` ("What a line says", schema version 1,
       decided 2026-12-03). What it acted on is `targets`, an array of `kind:name` strings (a run, a job, a
       schedule, a sensor, an asset ...).
-- [ ] `mutations.json` says where each kind of target is (an argument and a key); the gate reads those keys,
+- [x] `mutations.json` says where each kind of target is (an argument and a key); the gate reads those keys,
       inline or from `variables`, and nothing else. A test fails when a listed argument is not in the
       installed Dagster's schema.
 - [ ] A launch also records its **run config** (cut to a limit; a setting turns it off).
-- [ ] **Nothing is lost to a cut:** a cut field is named in `truncated`, and its whole value is written as
+- [x] **Nothing is lost to a cut:** a cut field is named in `truncated`, and its whole value is written as
       `overflow` lines in chunks, which a reader can join and check by hash (`design.md`, "Nothing is lost to a
       cut"). A value over 1 MiB leaves its length and hash only.
 - [ ] **`variables` and bodies are never written as they are**: only the listed targets, `detail` and the
       run config of a launch.
-- [ ] Every line is built with a JSON serializer. A user's text with a newline, a quote or a fake field
+- [x] Every line is built with a JSON serializer. A user's text with a newline, a quote or a fake field
       **cannot** forge a line or a field (hostile strings are tests); long values are cut.
-- [ ] Reads (the UI's polling) are not recorded.
+- [x] Reads (the UI's polling) are not recorded.
 
 Depends on: S2, S5. Decide first: D8.
 

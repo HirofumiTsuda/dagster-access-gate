@@ -10,6 +10,7 @@ from dagster_access_gate.mutations import Category, lookup
 from dagster_access_gate.reading import Read, Reason, Unreadable, read_request
 from dagster_access_gate.record import AuditEvent, EventType, Outcome
 from dagster_access_gate.target import is_ascii_target
+from dagster_access_gate.targets import extract
 
 # The webserver can be served under a path prefix (`--path-prefix`), so a path is
 # recognised by its end and the prefix is not guessed. A path that only looks like
@@ -88,22 +89,27 @@ def _mutation_events(
     operation_name = (
         read.operation_name if isinstance(read.operation_name, str) else None
     )
-    return [
-        _event(
-            request,
-            request_id,
-            status,
-            time,
-            EventType.MUTATION,
-            index=index,
-            operation=field.name,
-            alias=field.alias,
-            operation_name=operation_name,
-            category=lookup(field.name).category,
-            outcome=Outcome.UNKNOWN,
+    events: list[AuditEvent] = []
+    for index, field in enumerate(analysis.mutations):
+        extracted = extract(field, read.variables)
+        events.append(
+            _event(
+                request,
+                request_id,
+                status,
+                time,
+                EventType.MUTATION,
+                index=index,
+                operation=field.name,
+                alias=field.alias,
+                operation_name=operation_name,
+                category=lookup(field.name).category,
+                outcome=Outcome.UNKNOWN,
+                targets=extracted.targets,
+                detail=extracted.detail,
+            )
         )
-        for index, field in enumerate(analysis.mutations)
-    ]
+    return events
 
 
 def _event(
