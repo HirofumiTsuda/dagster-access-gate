@@ -188,6 +188,27 @@ Athena, Cloud Logging, Loki, OpenSearch, ClickHouse … The **demo** uses ClickH
 heavier than a managed store to run (disk, backups, upgrades, `TTL`, grants), though the volume of an
 audit log is small enough for one node; the README does not push it.
 
+### What is recorded, and where it goes
+
+Written 2026-12-03, from the first version that writes lines (tried against a real `dagster-webserver`
+1.13.31).
+
+- **Recorded:** each mutation of a request (one line each), each REST post that reports an asset event, each
+  request that cannot be read (every reason, so that a request that the gate cannot read but the server
+  might run still leaves a line), and a request refused because its target is not ASCII.
+- **Not recorded:** a read-only query, a page of the UI, a GraphiQL page view (a `GET` that accepts
+  `text/html`), and the WebSocket (a mutation over it is not executed).
+- **The line is written after the answer is known**, so it says how the request ended, and it is written when
+  the upstream is down too (the status is then 502). Until the answer is read (S7) `outcome` is `unknown`.
+- **A failure while reading a request does not stop it.** In `audit-only` the request is passed on, and the line
+  is an `unreadable` one with the reason `internal_error`; the error is logged on stderr.
+- **A path is recognised by its end** (`/graphql`, `/report_asset_<kind>/...`), because the webserver can be
+  served under a path prefix (`--path-prefix`) and the gate does not know it. A path that only looks like one
+  costs a line of noise; one that is missed would cost a hole.
+- **stdout holds the audit lines and nothing else.** uvicorn writes its access log to stdout, not as JSON and
+  with the whole URL (so a mutation sent by `GET` would be copied into it): it is turned off. uvicorn's other
+  logs go to stderr.
+
 ### What a line says
 
 **Decided 2026-12-03.** One line is one JSON object on one line of stdout. It is **flat** (no nested

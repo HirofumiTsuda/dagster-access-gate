@@ -114,7 +114,7 @@ Depends on: S1, S3. Decide first: D5, D6, D7.
 
 As the owner of the audit, I want a line for each action, so that I can say who did what and when.
 
-- [ ] A JSON line is written to **stdout** for each mutation, each of the REST posts
+- [x] A JSON line is written to **stdout** for each mutation, each of the REST posts
       (`/report_asset_materialization|check|observation/{asset_key}`), each 401 and each `unreadable`.
 - [ ] **One line per mutation**, flat JSON, with the fields of `design.md` ("What a line says", schema version 1,
       decided 2026-12-03). What it acted on is `targets`, an array of `kind:name` strings (a run, a job, a
