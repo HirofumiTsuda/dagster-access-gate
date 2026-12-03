@@ -23,7 +23,12 @@ FORWARDED_FOR: Final = "X-Forwarded-For"
 
 
 async def events_for(
-    request: Request, *, request_id: str, status: int | None, time: datetime
+    request: Request,
+    *,
+    request_id: str,
+    status: int | None,
+    time: datetime,
+    record_run_config: bool = True,
 ) -> list[AuditEvent]:
     """The audit events of a request: one per mutation, one per REST post, or one for what cannot be read.
 
@@ -62,7 +67,9 @@ async def events_for(
     analysis = analyze(read.query, read.operation_name)
     if isinstance(analysis, Unreadable):
         return [unreadable(analysis.reason)]
-    return _mutation_events(request, request_id, status, time, read, analysis)
+    return _mutation_events(
+        request, request_id, status, time, read, analysis, record_run_config
+    )
 
 
 def unreadable_event(
@@ -85,6 +92,7 @@ def _mutation_events(
     time: datetime,
     read: Read,
     analysis: Analysis,
+    record_run_config: bool,
 ) -> list[AuditEvent]:
     operation_name = (
         read.operation_name if isinstance(read.operation_name, str) else None
@@ -107,6 +115,7 @@ def _mutation_events(
                 outcome=Outcome.UNKNOWN,
                 targets=extracted.targets,
                 detail=extracted.detail,
+                run_config=extracted.run_config if record_run_config else None,
             )
         )
     return events

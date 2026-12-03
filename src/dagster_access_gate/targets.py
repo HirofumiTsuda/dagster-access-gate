@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -15,7 +16,7 @@ from graphql import (
 )
 
 from dagster_access_gate.analysis import RootField
-from dagster_access_gate.mutations import TargetSpec, lookup
+from dagster_access_gate.mutations import RunConfigSpec, TargetSpec, lookup
 
 PART_SEPARATOR: Final = "/"
 ELEMENT: Final = "."
@@ -30,6 +31,7 @@ MAX_EXTRACTED: Final = 10_000
 class Extracted:
     targets: tuple[str, ...] = ()
     detail: str | None = None
+    run_config: str | None = None
 
 
 def extract(field: RootField, variables: object) -> Extracted:
@@ -39,9 +41,9 @@ def extract(field: RootField, variables: object) -> Extracted:
     each target, in the query or in the variables, and only those are read.
     """
     entry = lookup(field.name)
-    if not entry.targets and not entry.detail:
+    if not entry.targets and not entry.detail and not entry.run_config:
         return Extracted()
-    wanted = _top_level_names(entry.targets, entry.detail)
+    wanted = _top_level_names(entry.targets, entry.detail, entry.run_config)
     root = _arguments(field, variables, wanted)
     targets: list[str] = []
     for spec in entry.targets:
@@ -54,13 +56,19 @@ def extract(field: RootField, variables: object) -> Extracted:
         for path in entry.detail
         if (text := _change(_get(root, path))) is not None
     ]
-    return Extracted(tuple(targets), ",".join(changes) or None)
+    return Extracted(
+        tuple(targets), ",".join(changes) or None, _run_config(entry.run_config, root)
+    )
 
 
 def _top_level_names(
-    specs: tuple[TargetSpec, ...], detail: tuple[str, ...]
+    specs: tuple[TargetSpec, ...],
+    detail: tuple[str, ...],
+    run_config: RunConfigSpec | None,
 ) -> set[str]:
     paths = list(detail)
+    if run_config:
+        paths.append(run_config.each or run_config.path)
     for spec in specs:
         base = [spec.each] if spec.each else []
         paths.extend(base)
@@ -177,3 +185,35 @@ def _part(path: str, root: dict[str, Any], element: Any) -> str | None:
         else _get(element, path)
     )
     return _joined(value) if joined else _text(value)
+
+
+def _run_config(spec: RunConfigSpec | None, root: dict[str, Any]) -> str | None:
+    """The run config of a launch, as text: a string as it was sent, an object as JSON.
+
+    For several launches, a JSON array with one entry for each, `null` for one with no
+    config, so that it lines up with the jobs in the targets.
+    """
+    if spec is None:
+        return None
+    if spec.each is None:
+        return _config_text(_get(root, spec.path))
+    configs = [
+        _config_value(_get(e, spec.path))
+        for e in _as_list(_get(root, spec.each))[:MAX_EXTRACTED]
+    ]
+    if all(c is None for c in configs):
+        return None
+    return json.dumps(configs, ensure_ascii=False, separators=(",", ":"))
+
+
+def _config_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return value or None
+    return value if isinstance(value, dict | list) else None
+
+
+def _config_text(value: Any) -> str | None:
+    config = _config_value(value)
+    if config is None or isinstance(config, str):
+        return config
+    return json.dumps(config, ensure_ascii=False, separators=(",", ":"))

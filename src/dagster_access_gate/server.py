@@ -3,6 +3,7 @@ import sys
 
 import uvicorn
 
+from dagster_access_gate.audit import StdoutAuditLog
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.settings import Settings, SettingsError
 
@@ -15,8 +16,13 @@ def main() -> None:
     # access_log=False: uvicorn writes its access log to stdout, which is the audit
     # stream, in a format that is not JSON and with the whole URL (a mutation sent by
     # GET would be copied into it). Its other logs go to stderr.
+    app = create_app(
+        settings.upstream,
+        audit=StdoutAuditLog(max_run_config=settings.max_run_config),
+        record_run_config=settings.record_run_config,
+    )
     uvicorn.run(
-        create_app(settings.upstream),
+        app,
         host=settings.host,
         port=settings.port,
         access_log=False,

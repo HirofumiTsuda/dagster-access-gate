@@ -35,7 +35,7 @@ def test_every_entry_has_a_known_category_and_role() -> None:
         assert (
             {"category", "role"}
             <= set(entry)
-            <= {"category", "role", "targets", "detail"}
+            <= {"category", "role", "targets", "detail", "run_config"}
         ), name
         assert entry["category"] in {c.value for c in Category}, name
         assert entry["role"] in {r.name for r in Role}, name
@@ -126,6 +126,11 @@ def _spec_paths(name: str) -> list[tuple[str, str]]:
         if spec.each:
             found.append((spec.kind, spec.each))
     found.extend(("detail", path) for path in entry.detail)
+    if entry.run_config:
+        config = entry.run_config
+        found.append(("run_config", config.each or config.path))
+        if config.each:
+            found.append(("run_config", f"{config.each}.{config.path}"))
     return found
 
 

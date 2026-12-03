@@ -3,13 +3,19 @@ from dataclasses import dataclass
 from typing import Final
 from urllib.parse import urlsplit
 
+from dagster_access_gate.record import MAX_RUN_CONFIG
+
 UPSTREAM_VARIABLE: Final = "DAGSTER_ACCESS_GATE_UPSTREAM"
 HOST_VARIABLE: Final = "DAGSTER_ACCESS_GATE_HOST"
 PORT_VARIABLE: Final = "DAGSTER_ACCESS_GATE_PORT"
+RECORD_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG"
+MAX_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG"
 
 DEFAULT_HOST: Final = "0.0.0.0"
 DEFAULT_PORT: Final = 8080
 HTTP_SCHEMES: Final = frozenset({"http", "https"})
+TRUE_WORDS: Final = frozenset({"true", "1", "yes", "on"})
+FALSE_WORDS: Final = frozenset({"false", "0", "no", "off"})
 
 
 class SettingsError(Exception):
@@ -21,6 +27,8 @@ class Settings:
     upstream: str
     host: str
     port: int
+    record_run_config: bool = True
+    max_run_config: int = MAX_RUN_CONFIG
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> "Settings":
@@ -28,6 +36,8 @@ class Settings:
             upstream=_upstream(environ.get(UPSTREAM_VARIABLE, "")),
             host=environ.get(HOST_VARIABLE, DEFAULT_HOST),
             port=_port(environ.get(PORT_VARIABLE)),
+            record_run_config=_yes_or_no(environ.get(RECORD_RUN_CONFIG_VARIABLE)),
+            max_run_config=_positive(environ.get(MAX_RUN_CONFIG_VARIABLE)),
         )
 
 
@@ -55,3 +65,30 @@ def _port(value: str | None) -> int:
         raise SettingsError(
             f"{PORT_VARIABLE} must be a number, got {value!r}"
         ) from None
+
+
+def _yes_or_no(value: str | None) -> bool:
+    if value is None:
+        return True
+    word = value.strip().lower()
+    if word in TRUE_WORDS:
+        return True
+    if word in FALSE_WORDS:
+        return False
+    raise SettingsError(
+        f"{RECORD_RUN_CONFIG_VARIABLE} must be true or false, got {value!r}"
+    )
+
+
+def _positive(value: str | None) -> int:
+    if value is None:
+        return MAX_RUN_CONFIG
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number <= 0:
+        raise SettingsError(
+            f"{MAX_RUN_CONFIG_VARIABLE} must be a positive number, got {value!r}"
+        )
+    return number

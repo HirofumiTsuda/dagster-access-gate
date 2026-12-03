@@ -28,7 +28,10 @@
           ],
           "each": "executionParams.selector.assetSelection"
         }
-      ]
+      ],
+      "run_config": {
+        "path": "executionParams.runConfigData"
+      }
     },
     "launchPipelineExecution": {
       "category": "launch",
@@ -58,7 +61,10 @@
           ],
           "each": "executionParams.selector.assetSelection"
         }
-      ]
+      ],
+      "run_config": {
+        "path": "executionParams.runConfigData"
+      }
     },
     "launchRunReexecution": {
       "category": "launch",
@@ -96,7 +102,10 @@
             ]
           ]
         }
-      ]
+      ],
+      "run_config": {
+        "path": "executionParams.runConfigData"
+      }
     },
     "launchPipelineReexecution": {
       "category": "launch",
@@ -134,7 +143,10 @@
             ]
           ]
         }
-      ]
+      ],
+      "run_config": {
+        "path": "executionParams.runConfigData"
+      }
     },
     "launchMultipleRuns": {
       "category": "launch",
@@ -156,7 +168,11 @@
           ],
           "each": "executionParamsList"
         }
-      ]
+      ],
+      "run_config": {
+        "each": "executionParamsList",
+        "path": "runConfigData"
+      }
     },
     "terminateRun": {
       "category": "terminate",
@@ -265,7 +281,10 @@
           ],
           "each": "backfillParams.assetSelection"
         }
-      ]
+      ],
+      "run_config": {
+        "path": "backfillParams.runConfigData"
+      }
     },
     "launchBackfill": {
       "category": "backfill",

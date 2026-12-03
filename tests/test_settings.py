@@ -40,3 +40,47 @@ def test_a_port_that_is_not_a_number_is_refused() -> None:
         Settings.from_environ(
             {UPSTREAM: "http://x", "DAGSTER_ACCESS_GATE_PORT": "eighty"}
         )
+
+
+RECORD = "DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG"
+MAX_CONFIG = "DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG"
+
+
+def test_the_run_config_is_recorded_by_default() -> None:
+    assert Settings.from_environ({UPSTREAM: "http://x"}).record_run_config is True
+
+
+@pytest.mark.parametrize("value", ["false", "False", "0", "no", "off", "FALSE"])
+def test_the_run_config_can_be_turned_off(value: str) -> None:
+    assert (
+        Settings.from_environ({UPSTREAM: "http://x", RECORD: value}).record_run_config
+        is False
+    )
+
+
+@pytest.mark.parametrize("value", ["true", "True", "1", "yes", "on"])
+def test_the_run_config_can_be_turned_on_explicitly(value: str) -> None:
+    assert (
+        Settings.from_environ({UPSTREAM: "http://x", RECORD: value}).record_run_config
+        is True
+    )
+
+
+@pytest.mark.parametrize("value", ["", "maybe", "2", "nope"])
+def test_a_value_that_is_not_a_yes_or_a_no_is_refused(value: str) -> None:
+    with pytest.raises(SettingsError, match=RECORD):
+        Settings.from_environ({UPSTREAM: "http://x", RECORD: value})
+
+
+def test_the_limit_of_the_run_config_defaults_to_8_kb_and_can_be_set() -> None:
+    assert Settings.from_environ({UPSTREAM: "http://x"}).max_run_config == 8192
+    assert (
+        Settings.from_environ({UPSTREAM: "http://x", MAX_CONFIG: "2000"}).max_run_config
+        == 2000
+    )
+
+
+@pytest.mark.parametrize("value", ["", "big", "0", "-5", "1.5"])
+def test_a_limit_that_is_not_a_positive_number_is_refused(value: str) -> None:
+    with pytest.raises(SettingsError, match=MAX_CONFIG):
+        Settings.from_environ({UPSTREAM: "http://x", MAX_CONFIG: value})

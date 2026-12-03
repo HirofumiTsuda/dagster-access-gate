@@ -64,6 +64,7 @@ def create_app(
     upstream: str,
     client: httpx.AsyncClient | None = None,
     audit: AuditLog | None = None,
+    record_run_config: bool = True,
 ) -> Starlette:
     client = client or build_client(upstream)
     audit = audit or StdoutAuditLog()
@@ -74,7 +75,7 @@ def create_app(
 
     async def forward(request: Request) -> Response:
         response = await _forward_http(client, request)
-        await _record(audit, request, response.status_code)
+        await _record(audit, request, response.status_code, record_run_config)
         return response
 
     async def forward_websocket(websocket: WebSocket) -> None:
@@ -114,7 +115,9 @@ def _target(request: Request) -> str:
     )
 
 
-async def _record(audit: AuditLog, request: Request, status: int) -> None:
+async def _record(
+    audit: AuditLog, request: Request, status: int, record_run_config: bool
+) -> None:
     # After the answer is known, so that the line says how it ended, and a request
     # is recorded when the upstream is down too. A failure here must not stop the
     # request: in audit-only the gate passes it on, and says that it could not read it.
@@ -122,7 +125,11 @@ async def _record(audit: AuditLog, request: Request, status: int) -> None:
     now = datetime.now(UTC)
     try:
         found = await events_for(
-            request, request_id=request_id, status=status, time=now
+            request,
+            request_id=request_id,
+            status=status,
+            time=now,
+            record_run_config=record_run_config,
         )
     except Exception:
         logger.exception("could not read a request for the audit")
