@@ -19,6 +19,54 @@ OVERFLOW_CHUNK: Final = 4096
 # A value whose JSON text is longer than this is not written out: only its length and
 # its hash are, so that the loss is known and bounded.
 MAX_OVERFLOW: Final = 1_048_576
+# The longest a line may be once written. Below the 16 KB at which a container runtime
+# splits a line, with room to spare: the characters of a field are cut by number, but
+# written as ASCII a non-ASCII character is 6 or 12 characters, so a hostile line can
+# be many times longer than the sum of its limits.
+MAX_LINE: Final = 12288
+# What a field keeps in the line when it was moved whole to overflow lines to fit.
+KEEP_CHARS: Final = 16
+KEEP_TARGETS: Final = 5
+KEEP_TARGET_CHARS: Final = 32
+
+_TEXT_FIELDS: Final = (
+    "request_id",
+    "sub",
+    "email",
+    "peer_ip",
+    "forwarded_for",
+    "method",
+    "path",
+    "operation",
+    "alias",
+    "operation_name",
+    "result_type",
+    "error_message",
+    "detail",
+    "run_config",
+    "reason",
+)
+# The order of the fields in a line, for `truncated` (targets sits between error_message and detail).
+_CUTTABLE_ORDER: Final = (
+    "request_id",
+    "sub",
+    "email",
+    "peer_ip",
+    "forwarded_for",
+    "method",
+    "path",
+    "operation",
+    "alias",
+    "operation_name",
+    "result_type",
+    "error_message",
+    "targets",
+    "detail",
+    "run_config",
+    "reason",
+)
+# Not shortened to fit: the overflow lines find their line by the request id.
+_FIXED: Final = frozenset({"request_id"})
 
 
 class EventType(StrEnum):
@@ -90,57 +138,84 @@ class AuditEvent:
         return [self.to_line(max_run_config), *self.overflow_lines(max_run_config)]
 
     def _build(self, max_run_config: int) -> tuple[dict[str, Any], dict[str, object]]:
-        cut: list[str] = []
+        limits = {name: MAX_STRING for name in _TEXT_FIELDS}
+        limits["error_message"] = MAX_ERROR_MESSAGE
+        limits["run_config"] = max_run_config
+
+        values: dict[str, Any] = {}
+        # The whole original of every field that the line does not hold whole.
         originals: dict[str, object] = {}
+        for name in _TEXT_FIELDS:
+            original = getattr(self, name)
+            if original is not None and len(original) > limits[name]:
+                originals[name] = original
+                values[name] = original[: limits[name]]
+            else:
+                values[name] = original
+        if len(self.targets) > MAX_TARGETS or any(
+            len(t) > MAX_STRING for t in self.targets
+        ):
+            originals["targets"] = list(self.targets)
+        values["targets"] = [t[:MAX_STRING] for t in self.targets[:MAX_TARGETS]]
 
-        def text(name: str, value: str | None, limit: int = MAX_STRING) -> str | None:
-            if value is None or len(value) <= limit:
-                return value
-            cut.append(name)
-            originals[name] = value
-            return value[:limit]
+        record = self._record(values, originals)
+        while len(_dump(record)) > MAX_LINE:
+            shrink = self._largest_that_can_shrink(values)
+            if shrink is None:
+                break
+            originals[shrink] = (
+                list(self.targets) if shrink == "targets" else getattr(self, shrink)
+            )
+            values[shrink] = _minimal(shrink, originals[shrink])
+            record = self._record(values, originals)
+        return record, originals
 
-        def targets() -> list[str]:
-            if len(self.targets) > MAX_TARGETS or any(
-                len(t) > MAX_STRING for t in self.targets
+    def _largest_that_can_shrink(self, values: dict[str, Any]) -> str | None:
+        best: tuple[int, str] | None = None
+        for name in _CUTTABLE_ORDER:
+            if name in _FIXED or values[name] is None:
+                continue
+            original = list(self.targets) if name == "targets" else getattr(self, name)
+            written = len(json.dumps(values[name]))
+            if written > len(json.dumps(_minimal(name, original))) and (
+                best is None or written > best[0]
             ):
-                cut.append("targets")
-                originals["targets"] = list(self.targets)
-            return [t[:MAX_STRING] for t in self.targets[:MAX_TARGETS]]
+                best = (written, name)
+        return best[1] if best else None
 
+    def _record(
+        self, values: dict[str, Any], originals: dict[str, object]
+    ) -> dict[str, Any]:
         # Built with a JSON serializer and never by joining strings: a user's text (an
         # email, a mutation name that the table does not know, a forwarded address)
         # then cannot end the line or add a field. The order of the fields is fixed.
-        record: dict[str, Any] = {
+        return {
             "schema_version": SCHEMA_VERSION,
             "event_type": self.event_type.value,
             "time": _format_time(self.time),
-            "request_id": text("request_id", self.request_id),
+            "request_id": values["request_id"],
             "mode": self.mode.value,
-            "sub": text("sub", self.sub),
-            "email": text("email", self.email),
-            "peer_ip": text("peer_ip", self.peer_ip),
-            "forwarded_for": text("forwarded_for", self.forwarded_for),
-            "method": text("method", self.method),
-            "path": text("path", self.path),
+            "sub": values["sub"],
+            "email": values["email"],
+            "peer_ip": values["peer_ip"],
+            "forwarded_for": values["forwarded_for"],
+            "method": values["method"],
+            "path": values["path"],
             "http_status": self.http_status,
             "index": self.index,
-            "operation": text("operation", self.operation),
-            "alias": text("alias", self.alias),
-            "operation_name": text("operation_name", self.operation_name),
+            "operation": values["operation"],
+            "alias": values["alias"],
+            "operation_name": values["operation_name"],
             "category": self.category.value if self.category else None,
             "outcome": self.outcome.value if self.outcome else None,
-            "result_type": text("result_type", self.result_type),
-            "error_message": text(
-                "error_message", self.error_message, MAX_ERROR_MESSAGE
-            ),
-            "targets": targets(),
-            "detail": text("detail", self.detail),
-            "run_config": text("run_config", self.run_config, max_run_config),
-            "truncated": cut,
-            "reason": text("reason", self.reason),
+            "result_type": values["result_type"],
+            "error_message": values["error_message"],
+            "targets": values["targets"],
+            "detail": values["detail"],
+            "run_config": values["run_config"],
+            "truncated": [name for name in _CUTTABLE_ORDER if name in originals],
+            "reason": values["reason"],
         }
-        return record, originals
 
     def _overflow(self, field: str, original: object) -> list[str]:
         value = json.dumps(original, ensure_ascii=True, separators=(",", ":"))
@@ -187,6 +262,12 @@ class AuditEvent:
             )
             for n, chunk in enumerate(chunks, start=1)
         ]
+
+
+def _minimal(name: str, original: Any) -> Any:
+    if name == "targets":
+        return [t[:KEEP_TARGET_CHARS] for t in original[:KEEP_TARGETS]]
+    return original[:KEEP_CHARS]
 
 
 def _dump(record: dict[str, Any]) -> str:

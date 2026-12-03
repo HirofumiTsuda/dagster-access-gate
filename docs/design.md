@@ -254,6 +254,12 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   A reader joins the chunks of one field in order, checks the hash, and parses the text to get the value
   back. The original value is written again in full (not only the rest), so that a chunk never needs the line
   that it was cut from.
+- **A line is also bounded by its written length** (12 KB, below the 16 KB of a runtime). The limits above
+  count characters, but a line is written as ASCII, where a non-ASCII character is 6 characters and an emoji
+  12, so a hostile line could be many times their sum (tried: every field at its limit, as emoji). When a
+  line is over 12 KB, the **largest field is moved whole to `overflow` lines first**, then the next, and the
+  line keeps only its start (16 characters; 5 targets of 32 characters). `truncated` names every field that
+  was moved. The `request_id` is never shortened, because the `overflow` lines find their line by it.
 - **The bound on that:** a value whose JSON text is longer than 1 MiB is not written out. One `overflow` line
   with `part` and `parts` 0, its `length` and its `sha256` says that it existed and how large it was. The
   size of a request is limited upstream of this anyway (D6).
