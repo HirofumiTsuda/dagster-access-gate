@@ -2,6 +2,8 @@ import asyncio
 import contextlib
 import logging
 import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from http import HTTPMethod, HTTPStatus
 from typing import Final
@@ -16,7 +18,15 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from dagster_access_gate.audit import AuditLog, StdoutAuditLog
-from dagster_access_gate.events import events_for, unreadable_event
+from dagster_access_gate.events import (
+    Plan,
+    ResponseBody,
+    ResponseReason,
+    complete_events,
+    plan_events,
+    unreadable_event,
+)
+from dagster_access_gate.proxy_limits import MAX_RESPONSE
 from dagster_access_gate.reading import Reason
 from dagster_access_gate.target import is_ascii_target, raw_path
 
@@ -65,6 +75,7 @@ def create_app(
     client: httpx.AsyncClient | None = None,
     audit: AuditLog | None = None,
     record_run_config: bool = True,
+    max_response: int = MAX_RESPONSE,
 ) -> Starlette:
     client = client or build_client(upstream)
     audit = audit or StdoutAuditLog()
@@ -74,8 +85,15 @@ def create_app(
         return PlainTextResponse("ok")
 
     async def forward(request: Request) -> Response:
-        response = await _forward_http(client, request)
-        await _record(audit, request, response.status_code, record_run_config)
+        request_id = uuid.uuid4().hex
+        now = datetime.now(UTC)
+        plan = await _plan(request, request_id, now, record_run_config)
+        # The answer is read only when it holds something for the events (a mutation,
+        # a REST post); the rest of what passes is streamed as it comes.
+        response, seen = await _forward_http(
+            client, request, max_response if plan.read_response else None
+        )
+        _record(audit, plan, seen)
         return response
 
     async def forward_websocket(websocket: WebSocket) -> None:
@@ -115,40 +133,103 @@ def _target(request: Request) -> str:
     )
 
 
-async def _record(
-    audit: AuditLog, request: Request, status: int, record_run_config: bool
-) -> None:
-    # After the answer is known, so that the line says how it ended, and a request
-    # is recorded when the upstream is down too. A failure here must not stop the
-    # request: in audit-only the gate passes it on, and says that it could not read it.
-    request_id = uuid.uuid4().hex
-    now = datetime.now(UTC)
+async def _plan(
+    request: Request, request_id: str, now: datetime, record_run_config: bool
+) -> Plan:
+    # Before the request is sent, so that the answer can be read for what the request
+    # holds. A failure here must not stop the request: in audit-only the gate passes it
+    # on, and says that it could not read it.
     try:
-        found = await events_for(
+        return await plan_events(
             request,
             request_id=request_id,
-            status=status,
             time=now,
             record_run_config=record_run_config,
         )
     except Exception:
         logger.exception("could not read a request for the audit")
+        event = unreadable_event(
+            request,
+            request_id=request_id,
+            status=None,
+            time=now,
+            reason=Reason.INTERNAL_ERROR,
+        )
+        return Plan([event], [None], False)
+
+
+def _record(audit: AuditLog, plan: Plan, seen: ResponseBody) -> None:
+    # After the answer is known, so that the line says how it ended, and a request is
+    # recorded when the upstream is down too.
+    try:
+        found = complete_events(plan, seen)
+    except Exception:
+        logger.exception("could not read an answer for the audit")
         found = [
-            unreadable_event(
-                request,
-                request_id=request_id,
-                status=status,
-                time=now,
-                reason=Reason.INTERNAL_ERROR,
-            )
+            replace(e, http_status=seen.status, reason=Reason.INTERNAL_ERROR.value)
+            for e in plan.events
         ]
     for event in found:
         audit.emit(event)
 
 
-async def _forward_http(client: httpx.AsyncClient, request: Request) -> Response:
+@dataclass
+class _Buffered:
+    body: bytes | None
+    # What was taken from the answer and what is left of it, when it was not read whole.
+    taken: list[bytes]
+    rest: AsyncIterator[bytes] | None
+    reason: ResponseReason | None
+
+
+async def _read_body(upstream: httpx.Response, limit: int) -> _Buffered:
+    """Take the answer into memory, up to the limit; if it is more, or compressed, stop and say why.
+
+    What was taken and the rest are both kept, so that the answer can still be passed
+    on whole and unchanged.
+    """
+    iterator = upstream.aiter_raw().__aiter__()
+    encoding = upstream.headers.get("content-encoding", "").strip().lower()
+    if encoding not in ("", "identity"):
+        # Not decoded: what a compressed answer holds is not read.
+        return _Buffered(None, [], iterator, ResponseReason.COMPRESSED)
+    declared = upstream.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        return _Buffered(None, [], iterator, ResponseReason.TOO_LARGE)
+    taken: list[bytes] = []
+    total = 0
+    async for chunk in iterator:
+        taken.append(chunk)
+        total += len(chunk)
+        if total > limit:
+            return _Buffered(None, taken, iterator, ResponseReason.TOO_LARGE)
+    return _Buffered(b"".join(taken), [], None, None)
+
+
+async def _chain(
+    taken: list[bytes], rest: AsyncIterator[bytes] | None
+) -> AsyncIterator[bytes]:
+    for chunk in taken:
+        yield chunk
+    if rest is not None:
+        async for chunk in rest:
+            yield chunk
+
+
+def _answer_headers(upstream: httpx.Response) -> list[tuple[bytes, bytes]]:
+    dropped = _hop_by_hop(upstream.headers.raw)
+    # A list, not a dict: a dict would keep one Set-Cookie of several.
+    return [(k.lower(), v) for k, v in upstream.headers.raw if k.lower() not in dropped]
+
+
+async def _forward_http(
+    client: httpx.AsyncClient, request: Request, read_limit: int | None
+) -> tuple[Response, ResponseBody]:
     if not is_ascii_target(request.scope):
-        return PlainTextResponse("Bad Request", status_code=HTTPStatus.BAD_REQUEST)
+        status = HTTPStatus.BAD_REQUEST
+        return PlainTextResponse("Bad Request", status_code=status), ResponseBody(
+            status
+        )
     body = await request.body()
     outgoing = client.build_request(
         request.method,
@@ -158,26 +239,44 @@ async def _forward_http(client: httpx.AsyncClient, request: Request) -> Response
     )
     try:
         upstream = await client.send(outgoing, stream=True)
-    except httpx.TimeoutException:
-        return PlainTextResponse(
-            "Gateway Timeout", status_code=HTTPStatus.GATEWAY_TIMEOUT
+        buffered = (
+            await _read_body(upstream, read_limit) if read_limit is not None else None
         )
+    except httpx.TimeoutException:
+        return _gateway_error(HTTPStatus.GATEWAY_TIMEOUT, "Gateway Timeout")
     except httpx.TransportError:
-        return PlainTextResponse("Bad Gateway", status_code=HTTPStatus.BAD_GATEWAY)
+        return _gateway_error(HTTPStatus.BAD_GATEWAY, "Bad Gateway")
 
-    response = StreamingResponse(
+    headers = _answer_headers(upstream)
+    if buffered is not None and buffered.body is not None:
+        await upstream.aclose()
+        response: Response = Response(buffered.body, status_code=upstream.status_code)
+        if not any(k == CONTENT_LENGTH for k, _ in headers):
+            headers.append((CONTENT_LENGTH, str(len(buffered.body)).encode()))
+        response.raw_headers = headers
+        return response, ResponseBody(upstream.status_code, buffered.body)
+
+    streamed = (
         # aiter_raw, not aiter_bytes: a compressed answer must reach the client as it is,
         # together with its Content-Encoding header.
-        upstream.aiter_raw(),
+        upstream.aiter_raw()
+        if buffered is None
+        else _chain(buffered.taken, buffered.rest)
+    )
+    response = StreamingResponse(
+        streamed,
         status_code=upstream.status_code,
         background=BackgroundTask(upstream.aclose),
     )
-    dropped = _hop_by_hop(upstream.headers.raw)
-    # Set directly: a dict would keep one Set-Cookie of several.
-    response.raw_headers = [
-        (k.lower(), v) for k, v in upstream.headers.raw if k.lower() not in dropped
-    ]
-    return response
+    response.raw_headers = headers
+    reason = buffered.reason if buffered is not None else None
+    return response, ResponseBody(upstream.status_code, None, reason)
+
+
+def _gateway_error(status: HTTPStatus, text: str) -> tuple[Response, ResponseBody]:
+    return PlainTextResponse(text, status_code=status), ResponseBody(
+        status, None, ResponseReason.NO_RESPONSE
+    )
 
 
 async def _forward_websocket(upstream_origin: str, websocket: WebSocket) -> None:

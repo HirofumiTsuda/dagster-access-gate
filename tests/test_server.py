@@ -58,10 +58,12 @@ def test_the_settings_of_the_run_config_reach_the_app_and_the_log(
     monkeypatch.setenv("DAGSTER_ACCESS_GATE_UPSTREAM", "http://127.0.0.1:3000")
     monkeypatch.setenv("DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG", "false")
     monkeypatch.setenv("DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG", "1234")
+    monkeypatch.setenv("DAGSTER_ACCESS_GATE_MAX_RESPONSE", "4321")
     monkeypatch.setattr(server, "create_app", fake_create_app)
     monkeypatch.setattr(server.uvicorn, "run", lambda app, **kwargs: None)
 
     server.main()
 
     assert seen["record_run_config"] is False
+    assert seen["max_response"] == 4321
     assert seen["audit"].max_run_config == 1234  # type: ignore[attr-defined]

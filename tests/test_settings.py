@@ -84,3 +84,22 @@ def test_the_limit_of_the_run_config_defaults_to_8_kb_and_can_be_set() -> None:
 def test_a_limit_that_is_not_a_positive_number_is_refused(value: str) -> None:
     with pytest.raises(SettingsError, match=MAX_CONFIG):
         Settings.from_environ({UPSTREAM: "http://x", MAX_CONFIG: value})
+
+
+MAX_RESPONSE = "DAGSTER_ACCESS_GATE_MAX_RESPONSE"
+
+
+def test_the_limit_of_the_response_defaults_to_1_mb_and_can_be_set() -> None:
+    assert Settings.from_environ({UPSTREAM: "http://x"}).max_response == 1_048_576
+    assert (
+        Settings.from_environ({UPSTREAM: "http://x", MAX_RESPONSE: "5000"}).max_response
+        == 5000
+    )
+
+
+@pytest.mark.parametrize("value", ["", "big", "0", "-1", "2.5"])
+def test_a_limit_of_the_response_that_is_not_a_positive_number_is_refused(
+    value: str,
+) -> None:
+    with pytest.raises(SettingsError, match=MAX_RESPONSE):
+        Settings.from_environ({UPSTREAM: "http://x", MAX_RESPONSE: value})

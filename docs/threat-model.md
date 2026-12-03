@@ -52,8 +52,8 @@ name a user: a name in the record comes from a token that was verified.
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
 | T15 | **Log injection:** a user's text holds a newline, a quote, a fake field | a **forged line** | every line is built with a JSON serializer, never by concatenation; ASCII only; long values are cut and **the whole value is kept in `overflow` lines**; a line is bounded by its written length | unit: hostile strings | design (built, 2026-12-03) |
-| T16 | The response is not read (compression, streaming, too large) | no run id in the line | `Accept-Encoding: identity` upstream; limit 1 MB; recorded as `response_too_large` / `unreadable`; time and request id still allow a join by hand | unit, integration | design (decided) |
-| T17 | The run id is taken from the wrong place (alias, two mutations, a partial failure) | a person is tied to the wrong run | results are looked up by the alias the query used | unit | design |
+| T16 | The response is not read (compression, streaming, too large) | no run id in the line | `Accept-Encoding: identity` upstream; limit 1 MB; recorded as `response_too_large` / `unreadable`; time and request id still allow a join by hand | unit, integration | design (built 2026-12-03; tried on 1.13.31) |
+| T17 | The run id is taken from the wrong place (alias, two mutations, a partial failure) | a person is tied to the wrong run | results are looked up by the alias the query used; an error with a path belongs to the mutation it names | unit | design (built 2026-12-03) |
 | T18 | A secret in the record (`variables`, the run config, an error message) | the secret is kept as long as the log | `variables` and bodies are never logged as they are (only the listed targets, `detail` and the run config of a launch). The run config and the error message **are** kept whole: Dagster stores the run config in its database and shows it, so not writing a password in it is a matter of operation (README: one line, and `record_run_config` turns the run config off) | unit | design (decided 2026-12-03) |
 
 ### The gate itself

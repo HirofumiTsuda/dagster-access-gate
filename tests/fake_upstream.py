@@ -5,13 +5,18 @@ import json
 import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, RedirectResponse, Response
+from starlette.responses import (
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
@@ -52,14 +57,50 @@ async def gzipped(request: Request) -> Response:
     )
 
 
+def scripted(request: Request, default: dict) -> Response:
+    """Answers as the test asks, by headers: a body, a status, gzip, padding, or text that is not JSON."""
+    status = int(request.headers.get("x-fake-status", "200"))
+    if "x-fake-raw" in request.headers:
+        return PlainTextResponse(request.headers["x-fake-raw"], status_code=status)
+    body = (
+        json.loads(request.headers["x-fake-body"])
+        if "x-fake-body" in request.headers
+        else default
+    )
+    if "x-fake-pad" in request.headers:
+        body = {**body, "pad": "x" * int(request.headers["x-fake-pad"])}
+    payload = json.dumps(body).encode()
+    if "x-fake-chunked" in request.headers:
+        # No Content-Length: the size of the answer is known only when it ends.
+        async def chunks() -> AsyncIterator[bytes]:
+            for i in range(0, len(payload), 1000):
+                yield payload[i : i + 1000]
+
+        return StreamingResponse(
+            chunks(), status_code=status, media_type="application/json"
+        )
+    if "x-fake-cookies" in request.headers:
+        response = Response(payload, status_code=status, media_type="application/json")
+        response.raw_headers.append((b"set-cookie", b"a=1"))
+        response.raw_headers.append((b"set-cookie", b"b=2"))
+        return response
+    if "x-fake-gzip" in request.headers:
+        return Response(
+            gzip.compress(payload),
+            status_code=status,
+            headers={"Content-Encoding": "gzip", "Content-Type": "application/json"},
+        )
+    return Response(payload, status_code=status, media_type="application/json")
+
+
 async def graphql_http(request: Request) -> Response:
     await request.body()
-    return Response(json.dumps({"data": {"ok": True}}), media_type="application/json")
+    return scripted(request, {"data": {"ok": True}})
 
 
 async def report(request: Request) -> Response:
     await request.body()
-    return Response(json.dumps({}), media_type="application/json")
+    return scripted(request, {})
 
 
 async def graphql_ws(websocket: WebSocket) -> None:

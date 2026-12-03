@@ -20,6 +20,7 @@ def main() -> None:
         settings.upstream,
         audit=StdoutAuditLog(max_run_config=settings.max_run_config),
         record_run_config=settings.record_run_config,
+        max_response=settings.max_response,
     )
     uvicorn.run(
         app,
