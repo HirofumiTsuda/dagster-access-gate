@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Final
 
@@ -12,6 +12,7 @@ from graphql import (
     OperationDefinitionNode,
     OperationType,
     SelectionSetNode,
+    ValueNode,
     parse,
 )
 
@@ -29,6 +30,15 @@ NESTED_TOO_DEEPLY: Final = "nested too deeply"
 class RootField:
     name: str
     alias: str | None = None
+    # What the field was given, as the parse has it (a value is a literal or a variable),
+    # and the defaults of the variables of its operation. Kept for reading the targets
+    # (`targets.py`); they are not part of what makes two fields equal.
+    arguments: tuple[tuple[str, ValueNode], ...] = field(
+        default=(), compare=False, repr=False
+    )
+    defaults: tuple[tuple[str, ValueNode], ...] = field(
+        default=(), compare=False, repr=False
+    )
 
     @property
     def response_key(self) -> str:
@@ -90,7 +100,14 @@ def analyze(query: str, operation_name: object) -> Analysis | Unreadable:
     try:
         for operation in selected:
             if operation.operation is OperationType.MUTATION:
-                found.extend(_root_fields(operation.selection_set, fragments, ()))
+                defaults = tuple(
+                    (v.variable.name.value, v.default_value)
+                    for v in operation.variable_definitions or ()
+                    if v.default_value is not None
+                )
+                found.extend(
+                    _root_fields(operation.selection_set, fragments, (), defaults)
+                )
     except _UndefinedFragmentError:
         return Unreadable(Reason.UNDEFINED_FRAGMENT)
     except _FragmentCycleError:
@@ -119,6 +136,7 @@ def _root_fields(
     selection_set: SelectionSetNode,
     fragments: dict[str, list[FragmentDefinitionNode]],
     path: tuple[str, ...],
+    defaults: tuple[tuple[str, ValueNode], ...],
 ) -> list[RootField]:
     # @skip and @include are not evaluated, for the same reason as above.
     found: list[RootField] = []
@@ -127,10 +145,19 @@ def _root_fields(
             name = selection.name.value
             if not name.startswith(INTROSPECTION_PREFIX):
                 found.append(
-                    RootField(name, selection.alias.value if selection.alias else None)
+                    RootField(
+                        name,
+                        selection.alias.value if selection.alias else None,
+                        tuple(
+                            (a.name.value, a.value) for a in selection.arguments or ()
+                        ),
+                        defaults,
+                    )
                 )
         elif isinstance(selection, InlineFragmentNode):
-            found.extend(_root_fields(selection.selection_set, fragments, path))
+            found.extend(
+                _root_fields(selection.selection_set, fragments, path, defaults)
+            )
         elif isinstance(selection, FragmentSpreadNode):
             name = selection.name.value
             if name not in fragments:
@@ -139,6 +166,8 @@ def _root_fields(
                 raise _FragmentCycleError(name)
             for fragment in fragments[name]:
                 found.extend(
-                    _root_fields(fragment.selection_set, fragments, (*path, name))
+                    _root_fields(
+                        fragment.selection_set, fragments, (*path, name), defaults
+                    )
                 )
     return found

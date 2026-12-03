@@ -215,3 +215,62 @@ async def test_a_status_of_none_is_kept_for_a_request_that_got_no_answer() -> No
     [e] = await events(gql(f"mutation {{ {KILL} }}"), status=None)
 
     assert e.http_status is None
+
+
+async def test_the_targets_of_a_mutation_are_in_its_event() -> None:
+    [e] = await events(gql('mutation { terminateRun(runId: "abc") { __typename } }'))
+
+    assert e.targets == ("run:abc",)
+
+
+async def test_the_targets_can_come_from_the_variables_of_the_request() -> None:
+    spec = gql(
+        "mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }",
+        variables={"id": "from-vars"},
+    )
+
+    [e] = await events(spec)
+
+    assert e.targets == ("run:from-vars",)
+
+
+async def test_the_variables_may_be_given_as_a_json_string() -> None:
+    spec = gql(
+        "mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }",
+        variables='{"id": "as-text"}',
+    )
+
+    [e] = await events(spec)
+
+    assert e.targets == ("run:as-text",)
+
+
+async def test_each_mutation_of_a_request_has_its_own_targets() -> None:
+    found = await events(
+        gql(
+            'mutation { a: terminateRun(runId: "1") { __typename } b: deleteRun(runId: "2") { __typename } }'
+        )
+    )
+
+    assert [e.targets for e in found] == [("run:1",), ("run:2",)]
+
+
+async def test_a_change_that_is_not_a_target_is_the_detail_of_the_event() -> None:
+    [e] = await events(gql("mutation { setAutoMaterializePaused(paused: true) }"))
+
+    assert (e.targets, e.detail) == ((), "paused=true")
+
+
+async def test_the_written_line_holds_the_targets_as_an_array_and_never_the_variables() -> (
+    None
+):
+    spec = gql(
+        "mutation Stop($id: String!) { terminateRun(runId: $id) { __typename } }",
+        variables={"id": "abc", "password": "hunter2"},
+    )
+
+    [e] = await events(spec)
+    line = e.to_line()
+
+    assert json.loads(line)["targets"] == ["run:abc"]
+    assert "hunter2" not in line

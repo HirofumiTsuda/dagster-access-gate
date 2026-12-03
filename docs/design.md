@@ -245,7 +245,8 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   happened to run X". The kinds: `run:<id>`, `backfill:<id>`, `job:<location>/<repository>/<job>`,
   `schedule:<location>/<repository>/<name>`, `sensor:<location>/<repository>/<name>`,
   `asset:<path joined by />`, `partition:<definition>/<key>`, `location:<name>`, `concurrency:<key>`,
-  `component:<id>`. The ids that a result holds (the run a launch made, the backfill) are added as `run:` and
+  `component:<location>/<id>`, `partition_set:<location>/<repository>/<name>`, and, for the two stops that
+  take ids only, `schedule_id:<id>` and `sensor_id:<id>`. The ids that a result holds (the run a launch made, the backfill) are added as `run:` and
   `backfill:`, and the category tells "started" from "stopped". A mutation can have several targets
   (`terminateRuns`, `wipeAssets`); the array and each string are cut to a limit (see "Nothing is lost to a cut").
 - **Who turned a schedule or a sensor on or off is recorded.** Tried against the schema of Dagster 1.13.31:
@@ -254,8 +255,22 @@ same `request_id`. A request that holds no mutation writes no line (reads are no
   response has it (the client chooses what to ask for, so it is not guaranteed).
 - **Where the targets are read:** `mutations.json` says, for each mutation, which argument and which key
   hold each kind of target (`scheduleSelector.scheduleName` ...). An argument can be written inline in the
-  query or given in `variables`; the gate reads **only the listed keys** from either place. A test fails
-  when a listed argument does not exist in the installed Dagster's schema.
+  query or given in `variables` (or taken from the default of a variable); the gate reads **only the listed
+  keys** from any of them, and converts only the arguments that a target reads. A test fails when a listed
+  argument does not exist in the installed Dagster's schema, or when the installed Dagster has a mutation that
+  acts on something and has no target. Built 2026-12-03; tried against a real webserver: no secret from a run
+  config or from `variables` reached a line.
+  - A target is `kind:part/part`; each part is a list of **alternative** paths (the first that has a value
+    wins: `jobName`, else the older `pipelineName`), and a target with a part that has none is dropped.
+  - A path ending in `[]` is a list of strings to join with `/` (an asset key). Any other path must be a
+    string: a number, a list or `true` is no value.
+  - `each` names a list and makes one target per element (`runIds`, the selectors of `launchMultipleRuns`);
+    `.` is the element and a leading `$` is the arguments again (`deleteDynamicPartitions` reads its
+    definition from the arguments and each key from the list).
+  - **GraphQL reads a single value where a list is expected as a list of one**, in the query and in the
+    variables (`runIds: "a"` is `["a"]`), so the gate does too: leaving it out would record less than was
+    done.
+  - At most 10 000 targets are read from one mutation, and a list is not walked past that.
 - **The run config is recorded for a launch** (`launchRun`, `launchPipelineExecution`,
   `launchMultipleRuns` and the re-executions), so that "with what config" survives `deleteRun`: Dagster
   keeps the run config in its own database (`run_body` of the `runs` table, read in the sources of 1.13.31)
