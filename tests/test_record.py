@@ -9,6 +9,7 @@ import pytest
 from dagster_access_gate.mutations import Category
 from dagster_access_gate.record import (
     MAX_ERROR_MESSAGE,
+    MAX_LINE,
     MAX_OVERFLOW,
     MAX_STRING,
     MAX_TARGETS,
@@ -205,14 +206,18 @@ def test_the_error_message_is_cut_to_200_characters() -> None:
     assert parsed(error_message="e" * 1000)["error_message"] == "e" * 200
 
 
-def test_targets_are_cut_in_number_and_each_in_length() -> None:
-    targets = tuple(f"run:{i}" + "x" * 1000 for i in range(MAX_TARGETS + 20))
+def test_too_many_targets_are_cut_in_number() -> None:
+    targets = tuple(f"run:{i}" for i in range(MAX_TARGETS + 20))
 
     cut = parsed(targets=targets)["targets"]
 
-    assert len(cut) == MAX_TARGETS
-    assert all(len(t) <= MAX_STRING for t in cut)
-    assert cut[0].startswith("run:0x")
+    assert cut == list(targets[:MAX_TARGETS])
+
+
+def test_a_target_that_is_too_long_is_cut_in_length() -> None:
+    cut = parsed(targets=("run:a", "x" * 1000, "run:b"))["targets"]
+
+    assert cut == ["run:a", "x" * MAX_STRING, "run:b"]
 
 
 def test_numbers_are_written_as_numbers() -> None:
@@ -471,3 +476,133 @@ def test_a_value_just_within_the_overflow_limit_is_kept() -> None:
 
     assert lines[0]["parts"] > 0
     assert rebuild(lines, "run_config") == value
+
+
+EMOJI = "\U0001f600"
+SHRINKABLE = [
+    "sub",
+    "email",
+    "peer_ip",
+    "forwarded_for",
+    "method",
+    "path",
+    "operation",
+    "alias",
+    "operation_name",
+    "result_type",
+    "error_message",
+    "detail",
+    "run_config",
+    "reason",
+]
+
+
+def nastiest(**changes: object) -> AuditEvent:
+    """Every field at its limit, written as emoji (twelve characters each once escaped)."""
+    fields_at_limit: dict[str, object] = {name: EMOJI * 1000 for name in SHRINKABLE}
+    fields_at_limit["request_id"] = EMOJI * MAX_STRING
+    fields_at_limit["targets"] = tuple(EMOJI * 300 for _ in range(MAX_TARGETS + 20))
+    return event(**(fields_at_limit | changes))
+
+
+def test_the_limit_of_a_line_is_below_what_a_runtime_splits_at() -> None:
+    assert MAX_LINE < 16 * 1024
+
+
+def test_a_line_with_every_field_at_its_limit_as_emoji_stays_under_the_limit() -> None:
+    line = nastiest().to_line()
+
+    assert len(line) <= MAX_LINE
+
+
+def test_no_line_of_the_nastiest_event_is_longer_than_the_limit_of_a_runtime() -> None:
+    lines = nastiest().to_lines()
+
+    assert max(len(x) for x in lines) < 16 * 1024
+
+
+def test_an_ascii_line_with_every_field_at_its_limit_stays_under_the_limit() -> None:
+    fields_at_limit: dict[str, object] = {name: "a" * 1000 for name in SHRINKABLE}
+    fields_at_limit["targets"] = tuple("t" * 300 for _ in range(MAX_TARGETS + 20))
+
+    assert len(event(**fields_at_limit).to_line()) <= MAX_LINE
+
+
+def test_everything_that_was_moved_can_be_rebuilt_from_the_overflow_lines() -> None:
+    nasty = nastiest()
+    lines = [json.loads(x) for x in nasty.overflow_lines()]
+    record = json.loads(nasty.to_line())
+
+    assert record["truncated"], "the nastiest event must have cut something"
+    for name in record["truncated"]:
+        expected = list(nasty.targets) if name == "targets" else getattr(nasty, name)
+        assert rebuild(lines, name) == expected, name
+
+
+def test_every_cut_field_is_named_in_truncated_and_none_is_named_without_a_cut() -> (
+    None
+):
+    nasty = nastiest()
+    record = json.loads(nasty.to_line())
+    overflowing = {json.loads(x)["field"] for x in nasty.overflow_lines()}
+
+    assert set(record["truncated"]) == overflowing
+
+
+def test_the_line_keeps_the_start_of_a_field_that_was_moved() -> None:
+    record = json.loads(nastiest().to_line())
+
+    for name in record["truncated"]:
+        if name in ("targets", "request_id"):
+            continue
+        assert record[name], name
+        assert (EMOJI * 1000).startswith(record[name]), name
+
+
+def test_targets_that_were_moved_keep_their_first_entries() -> None:
+    record = json.loads(
+        nastiest(targets=tuple(f"run:{i}" + "z" * 5000 for i in range(5))).to_line()
+    )
+
+    if "targets" in record["truncated"]:
+        assert record["targets"][0].startswith("run:0z")
+
+
+def test_the_largest_field_is_moved_first_and_the_others_stay_whole() -> None:
+    record = json.loads(
+        event(email="e" * 200, run_config="c" * 13000).to_line(max_run_config=20000)
+    )
+
+    assert record["truncated"] == ["run_config"]
+    assert record["email"] == "e" * 200
+    assert len(record["run_config"]) < 100
+
+
+def test_a_line_within_the_limit_is_left_alone() -> None:
+    record = json.loads(event(email="e" * 200, run_config="c" * 6000).to_line())
+
+    assert record["truncated"] == []
+    assert record["run_config"] == "c" * 6000
+
+
+def test_the_request_id_is_never_shortened_to_fit_so_that_overflow_lines_still_match_it() -> (
+    None
+):
+    nasty = nastiest()
+    record = json.loads(nasty.to_line())
+    lines = [json.loads(x) for x in nasty.overflow_lines()]
+
+    assert (
+        "request_id" not in record["truncated"]
+        or record["request_id"] == EMOJI * MAX_STRING
+    )
+    assert {p["request_id"] for p in lines} == {record["request_id"]}
+
+
+def test_an_event_that_needs_no_shrinking_gives_the_same_line_as_before() -> None:
+    small = event(
+        sub="u", email="a@example.com", operation="terminateRun", targets=("run:abc",)
+    )
+
+    assert json.loads(small.to_line())["truncated"] == []
+    assert small.overflow_lines() == []
