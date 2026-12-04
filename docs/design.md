@@ -122,6 +122,31 @@ Rules, for every source:
     with and without leeway, a wrong and a missing issuer and audience, `none`, HMAC with each public key, a
     `kid` that nobody holds, the headers that name a URL, a file of each kind, and the cache of the URL source.
     Not yet tried against a real IdP.
+  - **In the path of a request (built 2026-12-03).** Every request but `GET /health` is identified before
+    anything of it is read. With no identity the answer is **401** (`WWW-Authenticate: Bearer`), or **503** when
+    the keys cannot be had (so that an operator sees a problem of the gate and not a failing login). The answer
+    is only `Unauthorized`: the reason is in the record, never in the answer. The refusal is a line of
+    `event_type` `unauthenticated` with the reason, the method, the path and the peer, **without a name**, and
+    nothing of the request is read or passed on, so a refused mutation does not name the mutation.
+  - **The identity is on every line** (`sub` and `email`), the lines of requests that cannot be read included.
+  - **The header that carried the token is not passed to the webserver**: it is a credential for the gate. The
+    header is looked up without regard to case, an optional `Bearer ` prefix is taken off, and two headers of
+    that name are refused (the gate and another reader could pick different ones). A token in the URL or in a
+    cookie is not an identity.
+  - **A WebSocket** is identified when it is opened; with no identity it is closed (1008) before it reaches the
+    webserver, and recorded (`method` `WEBSOCKET`). A WebSocket that lives on is not checked again: the longest
+    life is still open (T6).
+  - **Settings** (`DAGSTER_ACCESS_GATE_JWT_…`): `HEADER` (`Authorization`), one of `JWKS_URL` and `KEY_FILE`,
+    `ISSUERS` and `AUDIENCES` (comma separated, both required), `ALGORITHMS` (`ES256,RS256`), `LEEWAY` (30
+    seconds), `SUBJECT_CLAIM` (`sub`), `EMAIL_CLAIM` (`email`), `GROUPS_CLAIM`. **The gate does not start**
+    without a way to tell who a request is, with both a URL and a file, with no issuer or no audience, with an
+    algorithm that is `none`, HMAC or unknown, with a URL that is not https (the loopback excepted), with a key
+    file that is missing, is not a key or holds a private key. `create_app` takes the authenticator as a
+    required argument, so that there is no way to build a gate that lets everybody in.
+  - Tried against a real `dagster-webserver` 1.13.31, with a mock IdP that served the key set by URL: no token,
+    a wrong signature and an expired token were 401 and each a line without a name; with a good token a read, a
+    page of the UI and a `launchRun` went through, and the line of the launch had `sub` and `email`; stdout had
+    only JSON lines, and no token in them. Not against a real IdP.
 - `alb`: the `signer` of the JWT header must be the configured ARN (the AWS documentation asks for it);
   the public key is at `https://public-keys.auth.elb.<region>.amazonaws.com/<kid>`; the unsigned legacy
   headers (`x-amzn-oidc-accesstoken`, `x-amzn-oidc-identity`) are not used; the encoding has padding.

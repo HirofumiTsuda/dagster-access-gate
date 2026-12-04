@@ -18,14 +18,17 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from dagster_access_gate.audit import AuditLog, StdoutAuditLog
+from dagster_access_gate.authn import Authenticator
 from dagster_access_gate.events import (
     Plan,
     ResponseBody,
     ResponseReason,
     complete_events,
     plan_events,
+    unauthenticated_event,
     unreadable_event,
 )
+from dagster_access_gate.identity import Identity, Rejected, Rejection
 from dagster_access_gate.proxy_limits import MAX_RESPONSE
 from dagster_access_gate.reading import Reason
 from dagster_access_gate.target import is_ascii_target, raw_path
@@ -76,6 +79,8 @@ def create_app(
     audit: AuditLog | None = None,
     record_run_config: bool = True,
     max_response: int = MAX_RESPONSE,
+    *,
+    authenticator: Authenticator,
 ) -> Starlette:
     client = client or build_client(upstream)
     audit = audit or StdoutAuditLog()
@@ -87,16 +92,30 @@ def create_app(
     async def forward(request: Request) -> Response:
         request_id = uuid.uuid4().hex
         now = datetime.now(UTC)
-        plan = await _plan(request, request_id, now, record_run_config)
+        who = await authenticator.identify(request.headers)
+        if isinstance(who, Rejected):
+            # Nothing of the request is read, and nothing is sent on: an action that
+            # cannot be put on a person is what the audit exists to prevent.
+            return _refuse(audit, request, request_id, now, who.reason)
+        plan = await _plan(request, request_id, now, record_run_config, who)
         # The answer is read only when it holds something for the events (a mutation,
         # a REST post); the rest of what passes is streamed as it comes.
         response, seen = await _forward_http(
-            client, request, max_response if plan.read_response else None
+            client,
+            request,
+            max_response if plan.read_response else None,
+            authenticator.credential_headers,
         )
         _record(audit, plan, seen)
         return response
 
     async def forward_websocket(websocket: WebSocket) -> None:
+        # The identity is checked when the connection is opened.
+        who = await authenticator.identify(websocket.headers)
+        if isinstance(who, Rejected):
+            _refuse_websocket(audit, websocket, who.reason)
+            await websocket.close(code=WEBSOCKET_POLICY_CODE)
+            return
         await _forward_websocket(websocket_upstream, websocket)
 
     return Starlette(
@@ -118,9 +137,16 @@ def _hop_by_hop(headers: list[tuple[bytes, bytes]]) -> frozenset[bytes]:
     return HOP_BY_HOP | named
 
 
-def _upstream_headers(request: Request) -> list[tuple[bytes, bytes]]:
+def _upstream_headers(
+    request: Request, credentials: frozenset[str]
+) -> list[tuple[bytes, bytes]]:
     raw = request.headers.raw
-    dropped = _hop_by_hop(raw) | {HOST, CONTENT_LENGTH, ACCEPT_ENCODING}
+    # The credential for the gate is not for the webserver.
+    dropped = (
+        _hop_by_hop(raw)
+        | {HOST, CONTENT_LENGTH, ACCEPT_ENCODING}
+        | {name.encode("latin-1") for name in credentials}
+    )
     return [(k, v) for k, v in raw if k.lower() not in dropped] + [
         (ACCEPT_ENCODING, IDENTITY)
     ]
@@ -133,8 +159,47 @@ def _target(request: Request) -> str:
     )
 
 
+def _refuse(
+    audit: AuditLog,
+    request: Request,
+    request_id: str,
+    now: datetime,
+    reason: Rejection,
+) -> Response:
+    # 503 when the keys cannot be had: the operator should see a problem of the gate,
+    # not a login that fails. The answer never says why; the record does.
+    unavailable = reason is Rejection.KEYS_UNAVAILABLE
+    status = HTTPStatus.SERVICE_UNAVAILABLE if unavailable else HTTPStatus.UNAUTHORIZED
+    audit.emit(
+        unauthenticated_event(
+            request, request_id=request_id, status=status, time=now, reason=reason
+        )
+    )
+    if unavailable:
+        return PlainTextResponse("Service Unavailable", status_code=status)
+    return PlainTextResponse(
+        "Unauthorized", status_code=status, headers={"WWW-Authenticate": "Bearer"}
+    )
+
+
+def _refuse_websocket(audit: AuditLog, websocket: WebSocket, reason: Rejection) -> None:
+    audit.emit(
+        unauthenticated_event(
+            websocket,
+            request_id=uuid.uuid4().hex,
+            status=None,
+            time=datetime.now(UTC),
+            reason=reason,
+        )
+    )
+
+
 async def _plan(
-    request: Request, request_id: str, now: datetime, record_run_config: bool
+    request: Request,
+    request_id: str,
+    now: datetime,
+    record_run_config: bool,
+    identity: Identity,
 ) -> Plan:
     # Before the request is sent, so that the answer can be read for what the request
     # holds. A failure here must not stop the request: in audit-only the gate passes it
@@ -145,6 +210,7 @@ async def _plan(
             request_id=request_id,
             time=now,
             record_run_config=record_run_config,
+            identity=identity,
         )
     except Exception:
         logger.exception("could not read a request for the audit")
@@ -154,6 +220,7 @@ async def _plan(
             status=None,
             time=now,
             reason=Reason.INTERNAL_ERROR,
+            identity=identity,
         )
         return Plan([event], [None], False)
 
@@ -223,7 +290,10 @@ def _answer_headers(upstream: httpx.Response) -> list[tuple[bytes, bytes]]:
 
 
 async def _forward_http(
-    client: httpx.AsyncClient, request: Request, read_limit: int | None
+    client: httpx.AsyncClient,
+    request: Request,
+    read_limit: int | None,
+    credentials: frozenset[str],
 ) -> tuple[Response, ResponseBody]:
     if not is_ascii_target(request.scope):
         status = HTTPStatus.BAD_REQUEST
@@ -234,7 +304,7 @@ async def _forward_http(
     outgoing = client.build_request(
         request.method,
         _target(request),
-        headers=_upstream_headers(request),
+        headers=_upstream_headers(request, credentials),
         content=body or None,
     )
     try:

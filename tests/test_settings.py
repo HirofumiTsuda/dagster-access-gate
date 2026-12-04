@@ -3,17 +3,24 @@ import pytest
 from dagster_access_gate.settings import Settings, SettingsError
 
 UPSTREAM = "DAGSTER_ACCESS_GATE_UPSTREAM"
+PREFIX = "DAGSTER_ACCESS_GATE_JWT_"
+# The least that the gate needs to start: where the keys are, who issues and who it is for.
+JWT = {
+    PREFIX + "KEY_FILE": "/etc/gate/idp.pem",
+    PREFIX + "ISSUERS": "https://idp.example.com",
+    PREFIX + "AUDIENCES": "dagster-access-gate",
+}
 
 
 def test_the_upstream_is_read_from_the_environment() -> None:
-    settings = Settings.from_environ({UPSTREAM: "http://127.0.0.1:3000"})
+    settings = Settings.from_environ({**JWT, UPSTREAM: "http://127.0.0.1:3000"})
 
     assert settings.upstream == "http://127.0.0.1:3000"
 
 
 def test_the_gate_refuses_to_start_without_an_upstream() -> None:
     with pytest.raises(SettingsError, match=UPSTREAM):
-        Settings.from_environ({})
+        Settings.from_environ(dict(JWT))
 
 
 @pytest.mark.parametrize(
@@ -23,13 +30,13 @@ def test_the_gate_refuses_an_upstream_that_is_not_a_plain_http_origin(
     value: str,
 ) -> None:
     with pytest.raises(SettingsError, match=UPSTREAM):
-        Settings.from_environ({UPSTREAM: value})
+        Settings.from_environ({**JWT, UPSTREAM: value})
 
 
 def test_the_listen_address_has_defaults_and_can_be_set() -> None:
-    default = Settings.from_environ({UPSTREAM: "http://x"})
+    default = Settings.from_environ({**JWT, UPSTREAM: "http://x"})
     custom = Settings.from_environ(
-        {UPSTREAM: "http://x", "DAGSTER_ACCESS_GATE_PORT": "9000"}
+        {**JWT, UPSTREAM: "http://x", "DAGSTER_ACCESS_GATE_PORT": "9000"}
     )
 
     assert (default.port, custom.port) == (8080, 9000)
@@ -38,7 +45,7 @@ def test_the_listen_address_has_defaults_and_can_be_set() -> None:
 def test_a_port_that_is_not_a_number_is_refused() -> None:
     with pytest.raises(SettingsError, match="DAGSTER_ACCESS_GATE_PORT"):
         Settings.from_environ(
-            {UPSTREAM: "http://x", "DAGSTER_ACCESS_GATE_PORT": "eighty"}
+            {**JWT, UPSTREAM: "http://x", "DAGSTER_ACCESS_GATE_PORT": "eighty"}
         )
 
 
@@ -47,13 +54,17 @@ MAX_CONFIG = "DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG"
 
 
 def test_the_run_config_is_recorded_by_default() -> None:
-    assert Settings.from_environ({UPSTREAM: "http://x"}).record_run_config is True
+    assert (
+        Settings.from_environ({**JWT, UPSTREAM: "http://x"}).record_run_config is True
+    )
 
 
 @pytest.mark.parametrize("value", ["false", "False", "0", "no", "off", "FALSE"])
 def test_the_run_config_can_be_turned_off(value: str) -> None:
     assert (
-        Settings.from_environ({UPSTREAM: "http://x", RECORD: value}).record_run_config
+        Settings.from_environ(
+            {**JWT, UPSTREAM: "http://x", RECORD: value}
+        ).record_run_config
         is False
     )
 
@@ -61,7 +72,9 @@ def test_the_run_config_can_be_turned_off(value: str) -> None:
 @pytest.mark.parametrize("value", ["true", "True", "1", "yes", "on"])
 def test_the_run_config_can_be_turned_on_explicitly(value: str) -> None:
     assert (
-        Settings.from_environ({UPSTREAM: "http://x", RECORD: value}).record_run_config
+        Settings.from_environ(
+            {**JWT, UPSTREAM: "http://x", RECORD: value}
+        ).record_run_config
         is True
     )
 
@@ -69,13 +82,15 @@ def test_the_run_config_can_be_turned_on_explicitly(value: str) -> None:
 @pytest.mark.parametrize("value", ["", "maybe", "2", "nope"])
 def test_a_value_that_is_not_a_yes_or_a_no_is_refused(value: str) -> None:
     with pytest.raises(SettingsError, match=RECORD):
-        Settings.from_environ({UPSTREAM: "http://x", RECORD: value})
+        Settings.from_environ({**JWT, UPSTREAM: "http://x", RECORD: value})
 
 
 def test_the_limit_of_the_run_config_defaults_to_8_kb_and_can_be_set() -> None:
-    assert Settings.from_environ({UPSTREAM: "http://x"}).max_run_config == 8192
+    assert Settings.from_environ({**JWT, UPSTREAM: "http://x"}).max_run_config == 8192
     assert (
-        Settings.from_environ({UPSTREAM: "http://x", MAX_CONFIG: "2000"}).max_run_config
+        Settings.from_environ(
+            {**JWT, UPSTREAM: "http://x", MAX_CONFIG: "2000"}
+        ).max_run_config
         == 2000
     )
 
@@ -83,16 +98,20 @@ def test_the_limit_of_the_run_config_defaults_to_8_kb_and_can_be_set() -> None:
 @pytest.mark.parametrize("value", ["", "big", "0", "-5", "1.5"])
 def test_a_limit_that_is_not_a_positive_number_is_refused(value: str) -> None:
     with pytest.raises(SettingsError, match=MAX_CONFIG):
-        Settings.from_environ({UPSTREAM: "http://x", MAX_CONFIG: value})
+        Settings.from_environ({**JWT, UPSTREAM: "http://x", MAX_CONFIG: value})
 
 
 MAX_RESPONSE = "DAGSTER_ACCESS_GATE_MAX_RESPONSE"
 
 
 def test_the_limit_of_the_response_defaults_to_1_mb_and_can_be_set() -> None:
-    assert Settings.from_environ({UPSTREAM: "http://x"}).max_response == 1_048_576
     assert (
-        Settings.from_environ({UPSTREAM: "http://x", MAX_RESPONSE: "5000"}).max_response
+        Settings.from_environ({**JWT, UPSTREAM: "http://x"}).max_response == 1_048_576
+    )
+    assert (
+        Settings.from_environ(
+            {**JWT, UPSTREAM: "http://x", MAX_RESPONSE: "5000"}
+        ).max_response
         == 5000
     )
 
@@ -102,4 +121,134 @@ def test_a_limit_of_the_response_that_is_not_a_positive_number_is_refused(
     value: str,
 ) -> None:
     with pytest.raises(SettingsError, match=MAX_RESPONSE):
-        Settings.from_environ({UPSTREAM: "http://x", MAX_RESPONSE: value})
+        Settings.from_environ({**JWT, UPSTREAM: "http://x", MAX_RESPONSE: value})
+
+
+def jwt_of(**changes: str | None) -> dict[str, str]:
+    env = {k: v for k, v in JWT.items()}
+    for name, value in changes.items():
+        key = PREFIX + name
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+    return {UPSTREAM: "http://x", **env}
+
+
+def test_the_identity_settings_have_defaults_for_everything_but_where_the_keys_are() -> (
+    None
+):
+    jwt = Settings.from_environ(jwt_of()).jwt
+
+    assert jwt.header == "Authorization"
+    assert jwt.algorithms == ("ES256", "RS256")
+    assert jwt.leeway == 30
+    assert (jwt.subject_claim, jwt.email_claim, jwt.groups_claim) == (
+        "sub",
+        "email",
+        None,
+    )
+    assert (jwt.key_file, jwt.jwks_url) == ("/etc/gate/idp.pem", None)
+    assert (jwt.issuers, jwt.audiences) == (
+        ("https://idp.example.com",),
+        ("dagster-access-gate",),
+    )
+
+
+def test_every_identity_setting_can_be_set() -> None:
+    env = jwt_of(
+        KEY_FILE=None,
+        JWKS_URL="https://idp.example.com/keys",
+        HEADER="X-Goog-IAP-JWT-Assertion",
+        ISSUERS="https://a.example.com, https://b.example.com/v2.0",
+        AUDIENCES="one,two",
+        ALGORITHMS="ES256",
+        LEEWAY="5",
+        SUBJECT_CLAIM="oid",
+        EMAIL_CLAIM="preferred_username",
+        GROUPS_CLAIM="roles",
+    )
+
+    jwt = Settings.from_environ(env).jwt
+
+    assert jwt.jwks_url == "https://idp.example.com/keys" and jwt.key_file is None
+    assert jwt.header == "X-Goog-IAP-JWT-Assertion"
+    assert jwt.issuers == ("https://a.example.com", "https://b.example.com/v2.0")
+    assert jwt.audiences == ("one", "two")
+    assert (jwt.algorithms, jwt.leeway) == (("ES256",), 5)
+    assert (jwt.subject_claim, jwt.email_claim, jwt.groups_claim) == (
+        "oid",
+        "preferred_username",
+        "roles",
+    )
+
+
+def test_the_gate_refuses_to_start_without_a_place_for_the_keys() -> None:
+    with pytest.raises(SettingsError, match="JWKS_URL.*KEY_FILE|KEY_FILE.*JWKS_URL"):
+        Settings.from_environ(jwt_of(KEY_FILE=None))
+
+
+def test_the_gate_refuses_to_start_with_two_places_for_the_keys() -> None:
+    with pytest.raises(SettingsError, match="only one"):
+        Settings.from_environ(jwt_of(JWKS_URL="https://idp.example.com/keys"))
+
+
+@pytest.mark.parametrize("name", ["ISSUERS", "AUDIENCES"])
+@pytest.mark.parametrize("value", [None, "", " ", ",", " , "])
+def test_the_gate_refuses_to_start_without_an_issuer_or_an_audience(
+    name: str, value: str | None
+) -> None:
+    with pytest.raises(SettingsError, match=name):
+        Settings.from_environ(jwt_of(**{name: value}))
+
+
+@pytest.mark.parametrize("value", ["none", "HS256", "ES256,HS512", "NONE", "", "rs256"])
+def test_the_gate_refuses_to_start_with_an_algorithm_that_is_none_or_hmac_or_unknown(
+    value: str,
+) -> None:
+    with pytest.raises(SettingsError, match="ALGORITHMS"):
+        Settings.from_environ(jwt_of(ALGORITHMS=value))
+
+
+@pytest.mark.parametrize("value", ["", "soon", "-1", "nan", "inf"])
+def test_the_gate_refuses_to_start_with_a_leeway_that_is_not_a_number_of_seconds_from_zero_up(
+    value: str,
+) -> None:
+    with pytest.raises(SettingsError, match="LEEWAY"):
+        Settings.from_environ(jwt_of(LEEWAY=value))
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["http://idp.example.com/keys", "ftp://x/keys", "idp.example.com/keys", "https://"],
+)
+def test_the_gate_refuses_a_keys_url_that_is_not_https_unless_it_is_the_loopback(
+    value: str,
+) -> None:
+    with pytest.raises(SettingsError, match="JWKS_URL"):
+        Settings.from_environ(jwt_of(KEY_FILE=None, JWKS_URL=value))
+
+
+def test_a_keys_url_on_the_loopback_may_be_plain_http() -> None:
+    jwt = Settings.from_environ(
+        jwt_of(KEY_FILE=None, JWKS_URL="http://127.0.0.1:9000/keys")
+    ).jwt
+
+    assert jwt.jwks_url == "http://127.0.0.1:9000/keys"
+
+
+@pytest.mark.parametrize("value", ["", " ", "Bad Header", "bad:header", "x\ny"])
+def test_the_gate_refuses_a_name_of_header_that_is_not_one(value: str) -> None:
+    with pytest.raises(SettingsError, match="HEADER"):
+        Settings.from_environ(jwt_of(HEADER=value))
+
+
+@pytest.mark.parametrize("name", ["SUBJECT_CLAIM", "EMAIL_CLAIM"])
+def test_the_gate_refuses_an_empty_name_of_claim(name: str) -> None:
+    with pytest.raises(SettingsError, match=name):
+        Settings.from_environ(jwt_of(**{name: ""}))
+
+
+def test_with_no_identity_setting_at_all_the_message_says_what_is_missing() -> None:
+    with pytest.raises(SettingsError, match="identity"):
+        Settings.from_environ({UPSTREAM: "http://x"})

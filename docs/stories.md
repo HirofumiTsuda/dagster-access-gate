@@ -68,10 +68,10 @@ that nobody can be put in the record by a forged header.
 - [x] The signature is verified with the public keys of a **JWKS URL or of a file** (JWKS or PEM).
 - [x] Accepted `alg` from a list; `none` and HS* are refused. `iss` and `aud` are checked against **lists**;
       `exp` is checked with a small leeway.
-- [ ] The names of the claims are settings: the subject, the email, the groups or roles.
+- [x] The names of the claims are settings: the subject, the email, the groups or roles.
 - [x] Keys are cached by `kid`; an unknown `kid` does not make the gate fetch keys on every request (a rate
       limit, and a negative cache).
-- [ ] **No identity is a 401**, always. Only `GET /health` is answered without one. The refusal is recorded
+- [x] **No identity is a 401**, always. Only `GET /health` is answered without one. The refusal is recorded
       (without a name).
 - [ ] A token per fault (wrong key, expired, wrong `iss`, wrong `aud`, `alg: none`, a changed payload) is a
       test (done, in `tests/test_identity.py`). A small **mock IdP** (signs tokens, serves a JWKS) is part of the tests and of `examples/`.

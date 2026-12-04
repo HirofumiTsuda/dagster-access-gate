@@ -4,6 +4,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 from audit_helpers import ListAuditLog
+from authn_helpers import ALLOW_ALL
 from fake_upstream import serve, unused_url
 from starlette.applications import Starlette
 
@@ -52,7 +53,9 @@ async def test_the_answer_to_a_launch_is_passed_on_unchanged_and_read_for_the_ru
 ) -> None:
     audit = ListAuditLog()
     headers = scripted(body=json.dumps(LAUNCHED))
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=headers)
 
     expected = await direct(upstream_url, "/graphql", LAUNCH, headers)
@@ -65,7 +68,9 @@ async def test_the_answer_to_a_launch_is_passed_on_unchanged_and_read_for_the_ru
 async def test_the_headers_of_the_answer_survive_the_reading_several_set_cookie_included(
     upstream_url: str,
 ) -> None:
-    async with gate(create_app(upstream_url, audit=ListAuditLog())) as client:
+    async with gate(
+        create_app(upstream_url, audit=ListAuditLog(), authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post(
             "/graphql", content=LAUNCH, headers=scripted(cookies="1")
         )
@@ -79,7 +84,9 @@ async def test_an_answer_over_the_limit_is_passed_on_whole_and_recorded_as_too_l
 ) -> None:
     audit = ListAuditLog()
     headers = scripted(body=json.dumps(LAUNCHED), pad="5000")
-    async with gate(create_app(upstream_url, audit=audit, max_response=500)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, max_response=500, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=headers)
 
     expected = await direct(upstream_url, "/graphql", LAUNCH, headers)
@@ -94,7 +101,11 @@ async def test_an_answer_with_no_length_that_grows_past_the_limit_is_passed_on_w
 ) -> None:
     audit = ListAuditLog()
     headers = scripted(body=json.dumps(LAUNCHED), pad="20000", chunked="1")
-    async with gate(create_app(upstream_url, audit=audit, max_response=3000)) as client:
+    async with gate(
+        create_app(
+            upstream_url, audit=audit, max_response=3000, authenticator=ALLOW_ALL
+        )
+    ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=headers)
 
     expected = await direct(upstream_url, "/graphql", LAUNCH, headers)
@@ -106,7 +117,9 @@ async def test_an_answer_with_no_length_within_the_limit_is_read(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post(
             "/graphql",
             content=LAUNCH,
@@ -121,7 +134,9 @@ async def test_a_compressed_answer_is_passed_on_untouched_and_not_read(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post(
             "/graphql",
             content=LAUNCH,
@@ -140,7 +155,9 @@ async def test_an_answer_that_is_not_json_is_passed_on_and_recorded_as_such(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post(
             "/graphql",
             content=LAUNCH,
@@ -158,7 +175,9 @@ async def test_an_answer_that_is_not_json_is_passed_on_and_recorded_as_such(
 
 async def test_an_upstream_that_is_down_is_recorded_as_no_response() -> None:
     audit = ListAuditLog()
-    async with gate(create_app(unused_url(), audit=audit)) as client:
+    async with gate(
+        create_app(unused_url(), audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=JSON)
 
     assert response.status_code == 502
@@ -180,7 +199,9 @@ async def test_two_mutations_get_the_results_of_their_own_aliases(
         }
     }
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         await client.post(
             "/graphql",
             content=json.dumps({"query": query}),
@@ -211,7 +232,9 @@ async def test_a_read_only_query_is_not_buffered_and_leaves_no_event(
 
     monkeypatch.setattr(proxy, "_read_body", spy)
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post(
             "/graphql", content=json.dumps({"query": "{ version }"}), headers=JSON
         )
@@ -222,7 +245,9 @@ async def test_a_read_only_query_is_not_buffered_and_leaves_no_event(
 
 async def test_the_answer_to_a_rest_post_decides_its_outcome(upstream_url: str) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         ok = await client.post(
             "/report_asset_materialization/a/b", content="{}", headers=JSON
         )
@@ -254,7 +279,9 @@ async def test_a_failure_while_completing_does_not_stop_the_answer(
 
     monkeypatch.setattr(proxy, "complete_events", boom)
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post(
             "/graphql", content=LAUNCH, headers=scripted(body=json.dumps(LAUNCHED))
         )

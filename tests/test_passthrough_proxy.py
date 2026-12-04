@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+from authn_helpers import ALLOW_ALL
 from fake_upstream import GZIPPED_BODY, serve, unused_url
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
@@ -22,7 +23,7 @@ def upstream_url() -> Iterator[str]:
 
 @pytest.fixture
 async def gate(upstream_url: str) -> AsyncIterator[httpx.AsyncClient]:
-    app = create_app(upstream_url)
+    app = create_app(upstream_url, authenticator=ALLOW_ALL)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://gate"
     ) as client:
@@ -147,11 +148,13 @@ async def test_other_headers_are_passed_on(gate: httpx.AsyncClient) -> None:
     seen = seen_by_upstream(response)
     assert header_values(seen, "cookie") == ["a=1"]
     assert header_values(seen, "x-thing") == ["v"]
-    assert header_values(seen, "authorization") == ["Bearer t"]
+    assert header_values(seen, "authorization") == [], (
+        "the credential for the gate is not for the webserver"
+    )
 
 
 async def test_an_unreachable_upstream_is_a_502() -> None:
-    app = create_app(unused_url())
+    app = create_app(unused_url(), authenticator=ALLOW_ALL)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://gate"
     ) as gate:
@@ -161,7 +164,7 @@ async def test_an_unreachable_upstream_is_a_502() -> None:
 
 
 async def test_health_answers_200_without_the_upstream() -> None:
-    app = create_app(unused_url())
+    app = create_app(unused_url(), authenticator=ALLOW_ALL)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://gate"
     ) as gate:
@@ -175,7 +178,7 @@ GRAPHQL_WS = ["graphql-ws"]
 
 def test_a_websocket_is_passed_on_with_its_subprotocol(upstream_url: str) -> None:
     with (
-        TestClient(create_app(upstream_url)) as client,
+        TestClient(create_app(upstream_url, authenticator=ALLOW_ALL)) as client,
         client.websocket_connect("/graphql", subprotocols=GRAPHQL_WS) as ws,
     ):
         assert ws.accepted_subprotocol == "graphql-ws"
@@ -187,7 +190,7 @@ def test_a_websocket_is_passed_on_with_its_subprotocol(upstream_url: str) -> Non
 
 def test_a_close_by_the_upstream_reaches_the_client(upstream_url: str) -> None:
     with (
-        TestClient(create_app(upstream_url)) as client,
+        TestClient(create_app(upstream_url, authenticator=ALLOW_ALL)) as client,
         client.websocket_connect("/graphql", subprotocols=GRAPHQL_WS) as ws,
     ):
         ws.send_text("close")
@@ -198,7 +201,7 @@ def test_a_close_by_the_upstream_reaches_the_client(upstream_url: str) -> None:
 
 def test_a_websocket_to_an_unreachable_upstream_is_refused() -> None:
     with (
-        TestClient(create_app(unused_url())) as client,
+        TestClient(create_app(unused_url(), authenticator=ALLOW_ALL)) as client,
         pytest.raises(WebSocketDisconnect),
         client.websocket_connect("/graphql", subprotocols=GRAPHQL_WS),
     ):
@@ -218,7 +221,7 @@ async def test_the_environment_proxy_settings_are_not_used(
 ) -> None:
     monkeypatch.setenv("HTTP_PROXY", unused_url())
     monkeypatch.setenv("http_proxy", unused_url())
-    app = create_app(upstream_url)
+    app = create_app(upstream_url, authenticator=ALLOW_ALL)
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://gate"
@@ -265,7 +268,10 @@ async def test_a_target_with_bytes_that_are_not_ascii_is_refused_and_not_passed_
 ) -> None:
     # httpx cannot send such a target as it came, and a %XX rewrite would be read
     # by the server as a different string than the one the gate read.
-    assert await asgi_status(create_app(upstream_url), target) == HTTPStatus.BAD_REQUEST
+    assert (
+        await asgi_status(create_app(upstream_url, authenticator=ALLOW_ALL), target)
+        == HTTPStatus.BAD_REQUEST
+    )
 
 
 async def test_a_websocket_to_a_target_that_is_not_ascii_is_refused(
@@ -287,7 +293,7 @@ async def test_a_websocket_to_a_target_that_is_not_ascii_is_refused(
     async def send(message: MutableMapping[str, Any]) -> None:
         sent.append(message)
 
-    await create_app(upstream_url)(scope, receive, send)
+    await create_app(upstream_url, authenticator=ALLOW_ALL)(scope, receive, send)
 
     assert [m["type"] for m in sent] == ["websocket.close"], (
         "the gate must not accept it"

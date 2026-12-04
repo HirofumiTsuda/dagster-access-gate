@@ -6,9 +6,10 @@ from enum import StrEnum
 from http import HTTPMethod, HTTPStatus
 from typing import Any, Final
 
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 
 from dagster_access_gate.analysis import Analysis, RootField, analyze
+from dagster_access_gate.identity import Identity, Rejection
 from dagster_access_gate.mutations import Category, lookup
 from dagster_access_gate.reading import Read, Reason, Unreadable, read_request
 from dagster_access_gate.record import AuditEvent, EventType, Outcome
@@ -61,6 +62,32 @@ async def plan_events(
     request_id: str,
     time: datetime,
     record_run_config: bool = True,
+    identity: Identity | None = None,
+) -> Plan:
+    """The events of a request, each naming the user when the gate knows who it is."""
+    plan = await _plan_events(
+        request,
+        request_id=request_id,
+        time=time,
+        record_run_config=record_run_config,
+    )
+    if identity is None:
+        return plan
+    return Plan(
+        [_named(e, identity) for e in plan.events], plan.fields, plan.read_response
+    )
+
+
+def _named(event: AuditEvent, identity: Identity) -> AuditEvent:
+    return replace(event, sub=identity.subject, email=identity.email)
+
+
+async def _plan_events(
+    request: Request,
+    *,
+    request_id: str,
+    time: datetime,
+    record_run_config: bool,
 ) -> Plan:
     """The audit events of a request: one per mutation, one per REST post, or one for what cannot be read.
 
@@ -199,9 +226,30 @@ def unreadable_event(
     status: int | None,
     time: datetime,
     reason: Reason,
+    identity: Identity | None = None,
 ) -> AuditEvent:
-    return _event(
+    event = _event(
         request, request_id, status, time, EventType.UNREADABLE, reason=reason.value
+    )
+    return _named(event, identity) if identity else event
+
+
+def unauthenticated_event(
+    connection: HTTPConnection,
+    *,
+    request_id: str,
+    status: int | None,
+    time: datetime,
+    reason: Rejection,
+) -> AuditEvent:
+    """A refusal: who it was is not known, so no name, and why is only in the record, not in the answer."""
+    return _event(
+        connection,
+        request_id,
+        status,
+        time,
+        EventType.UNAUTHENTICATED,
+        reason=reason.value,
     )
 
 
@@ -241,7 +289,7 @@ def _mutation_events(
 
 
 def _event(
-    request: Request,
+    request: HTTPConnection,
     request_id: str,
     status: int | None,
     time: datetime,
@@ -254,7 +302,8 @@ def _event(
         request_id=request_id,
         peer_ip=request.client.host if request.client else None,
         forwarded_for=request.headers.get(FORWARDED_FOR),
-        method=request.method,
+        # A WebSocket has no method of its own.
+        method=request.scope.get("method", "WEBSOCKET"),
         path=request.scope["path"],
         http_status=status,
         **fields,  # type: ignore[arg-type]
