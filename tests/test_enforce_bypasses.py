@@ -21,6 +21,7 @@ from oracle import Executed, dagster_reads, load_corpus
 from dagster_access_gate.analysis import Analysis, analyze
 from dagster_access_gate.identity import Identity
 from dagster_access_gate.mutations import Role, table
+from dagster_access_gate.policy import Policy
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.record import Mode
 from dagster_access_gate.roles import RoleMap
@@ -36,8 +37,7 @@ def gate(role: Role, audit: ListAuditLog | None = None) -> Any:
         unused_url(),
         audit=audit or ListAuditLog(),
         authenticator=FixedAuthenticator(USER),
-        mode=Mode.ENFORCE,
-        roles=RoleMap(users={USER.subject: role}),
+        policy=Policy(mode=Mode.ENFORCE, roles=RoleMap(users={USER.subject: role})),
     )
 
 

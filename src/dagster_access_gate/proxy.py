@@ -23,10 +23,10 @@ from dagster_access_gate.events import (
     unreadable_event,
 )
 from dagster_access_gate.identity import Identity, Rejected
-from dagster_access_gate.proxy_limits import MAX_RESPONSE
+from dagster_access_gate.policy import Policy
 from dagster_access_gate.reading import Reason
 from dagster_access_gate.record import Mode
-from dagster_access_gate.roles import RoleMap, judge, stamp
+from dagster_access_gate.roles import judge, stamp
 
 logger = logging.getLogger(__name__)
 
@@ -38,17 +38,15 @@ def create_app(
     upstream: str,
     client: httpx.AsyncClient | None = None,
     audit: AuditLog | None = None,
-    record_run_config: bool = True,
-    max_response: int = MAX_RESPONSE,
     *,
     authenticator: Authenticator,
-    mode: Mode = Mode.AUDIT_ONLY,
-    roles: RoleMap | None = None,
+    policy: Policy | None = None,
 ) -> Starlette:
     client = client or http_forward.build_client(upstream)
     audit = audit or StdoutAuditLog()
     websocket_upstream = "ws" + upstream.removeprefix("http")
-    roles = roles or RoleMap()
+    policy = policy or Policy()
+    mode, roles = policy.mode, policy.roles
     enforcing = mode is Mode.ENFORCE
     # With no role configured, audit-only has nothing to say about roles.
     configured = roles.can_give_a_role()
@@ -67,7 +65,7 @@ def create_app(
                 audit, request, request_id, now, who.reason, mode
             )
         role = roles.role_of(who)
-        plan = await _plan(request, request_id, now, record_run_config, who)
+        plan = await _plan(request, request_id, now, policy.record_run_config, who)
         if enforcing:
             verdict = judge(plan, role)
             if not verdict.allowed:
@@ -85,7 +83,7 @@ def create_app(
         response, seen = await http_forward.forward(
             client,
             request,
-            max_response if plan.read_response else None,
+            policy.max_response if plan.read_response else None,
             authenticator.credential_headers,
         )
         _record(audit, plan, seen)

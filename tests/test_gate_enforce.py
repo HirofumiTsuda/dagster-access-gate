@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from dagster_access_gate.identity import Identity, Rejected, Rejection
 from dagster_access_gate.mutations import Role
+from dagster_access_gate.policy import Policy
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.record import AuditEvent, EventType, Mode
 from dagster_access_gate.roles import RoleMap
@@ -52,8 +53,7 @@ def gate_with(
         upstream,
         audit=audit,
         authenticator=FixedAuthenticator(USER),
-        mode=mode,
-        roles=roles,
+        policy=Policy(mode=mode, roles=roles),
     )
 
 
@@ -321,8 +321,7 @@ async def test_the_identity_is_still_checked_first() -> None:
         unused_url(),
         audit=audit,
         authenticator=FixedAuthenticator(Rejected(Rejection.NO_TOKEN)),
-        mode=Mode.ENFORCE,
-        roles=RoleMap(default=Role.ADMIN),
+        policy=Policy(mode=Mode.ENFORCE, roles=RoleMap(default=Role.ADMIN)),
     )
 
     response = await send(app, "POST", "/graphql", LAUNCH)

@@ -11,6 +11,7 @@ from dagster_access_gate.identity import (
     LOOPBACK_HOSTS,
 )
 from dagster_access_gate.mutations import Role
+from dagster_access_gate.policy import Policy
 from dagster_access_gate.proxy_limits import MAX_RESPONSE
 from dagster_access_gate.record import MAX_RUN_CONFIG, Mode
 from dagster_access_gate.roles import RoleMap
@@ -82,6 +83,15 @@ class Settings:
     max_response: int = MAX_RESPONSE
     mode: Mode = Mode.AUDIT_ONLY
     roles: RoleMap = field(default_factory=RoleMap)
+
+    @property
+    def policy(self) -> Policy:
+        return Policy(
+            mode=self.mode,
+            roles=self.roles,
+            record_run_config=self.record_run_config,
+            max_response=self.max_response,
+        )
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> "Settings":

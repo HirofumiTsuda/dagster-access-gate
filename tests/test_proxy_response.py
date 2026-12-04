@@ -9,6 +9,7 @@ from fake_upstream import serve, unused_url
 from starlette.applications import Starlette
 
 from dagster_access_gate import http_forward, proxy
+from dagster_access_gate.policy import Policy
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.record import EventType, Outcome
 
@@ -85,7 +86,12 @@ async def test_an_answer_over_the_limit_is_passed_on_whole_and_recorded_as_too_l
     audit = ListAuditLog()
     headers = scripted(body=json.dumps(LAUNCHED), pad="5000")
     async with gate(
-        create_app(upstream_url, audit=audit, max_response=500, authenticator=ALLOW_ALL)
+        create_app(
+            upstream_url,
+            audit=audit,
+            policy=Policy(max_response=500),
+            authenticator=ALLOW_ALL,
+        )
     ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=headers)
 
@@ -103,7 +109,10 @@ async def test_an_answer_with_no_length_that_grows_past_the_limit_is_passed_on_w
     headers = scripted(body=json.dumps(LAUNCHED), pad="20000", chunked="1")
     async with gate(
         create_app(
-            upstream_url, audit=audit, max_response=3000, authenticator=ALLOW_ALL
+            upstream_url,
+            audit=audit,
+            policy=Policy(max_response=3000),
+            authenticator=ALLOW_ALL,
         )
     ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=headers)
