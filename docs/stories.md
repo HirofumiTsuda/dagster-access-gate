@@ -268,8 +268,12 @@ answer **before** the story named with it (the story says "Decide first"). The a
 
 **Later (not in the first version; see L1 to L3)**
 
-- [ ] **D13. The role of `deleteRun` and of the backfill mutations**, checked against the documentation of
-      Dagster+. It matters when roles are used, so before `enforce`.
+- [x] **D13. The role of `deleteRun` and of the backfill mutations.** **Decided 2026-12-04: Dagster+ is the authority.**
+      `deleteRun` is LAUNCHER (the page of Dagster+), a reload and a shutdown of a code location are EDITOR (the page, and
+      the permission that Dagster asks for), `launchMultipleRuns` is LAUNCHER (it launches runs), and cancelling a backfill is
+      LAUNCHER (the changelog of Dagster 1.8.9). Launching, resuming and re-executing a backfill, the dry runs, the sensor
+      cursor, reporting asset events, auto-materialize and concurrency are EDITOR because Dagster+ says nothing (**not
+      verified**). The sources and the reasons are in `design.md` ("Categories, and roles").
 - [ ] **D14. `trusted-headers` as an opt-in source**, if people who use Authelia ask. It would refuse to
       start unless the gate can be shown to be reachable through the proxy only.
 - [ ] **D15. The external role resolver** (the gate sends the identity to a URL and gets a role).

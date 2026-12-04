@@ -150,7 +150,7 @@
     },
     "launchMultipleRuns": {
       "category": "launch",
-      "role": "EDITOR",
+      "role": "LAUNCHER",
       "targets": [
         {
           "kind": "job",
@@ -219,7 +219,7 @@
     },
     "deleteRun": {
       "category": "delete",
-      "role": "EDITOR",
+      "role": "LAUNCHER",
       "targets": [
         {
           "kind": "run",
@@ -233,7 +233,7 @@
     },
     "deletePipelineRun": {
       "category": "delete",
-      "role": "EDITOR",
+      "role": "LAUNCHER",
       "targets": [
         {
           "kind": "run",
@@ -306,7 +306,7 @@
     },
     "cancelPartitionBackfill": {
       "category": "backfill",
-      "role": "EDITOR",
+      "role": "LAUNCHER",
       "targets": [
         {
           "kind": "backfill",
@@ -650,7 +650,7 @@
     },
     "reloadRepositoryLocation": {
       "category": "workspace",
-      "role": "ADMIN",
+      "role": "EDITOR",
       "targets": [
         {
           "kind": "location",
@@ -664,11 +664,11 @@
     },
     "reloadWorkspace": {
       "category": "workspace",
-      "role": "ADMIN"
+      "role": "EDITOR"
     },
     "shutdownRepositoryLocation": {
       "category": "workspace",
-      "role": "ADMIN",
+      "role": "EDITOR",
       "targets": [
         {
           "kind": "location",

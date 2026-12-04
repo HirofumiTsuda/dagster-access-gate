@@ -40,6 +40,13 @@ class TargetKind(StrEnum):
     COMPONENT = "component"
 
 
+# The roles, and the role that each mutation needs in mutations.json, are those of Dagster+, which is the authority:
+# the page "User roles and permissions" (https://docs.dagster.io/deployment/dagster-plus/authentication-and-access-control/rbac/user-roles-permissions),
+# and the changelog of Dagster (1.8.9, "Dagster Plus"), applied to the permission that the code of Dagster asks for
+# in each mutation. Where Dagster+ says nothing the role is the most restrictive that fits. dagster-authkit
+# (https://github.com/maltzsama/dagster-authkit/blob/134f32959b1b5ed7dc8cf2fa82ac520ed9c55953/dagster_authkit/auth/backends/base.py)
+# is only a second opinion. The sources, the differences and the date are in docs/design.md ("Categories, and roles"),
+# and tests/test_mutations_table.py lists the role of every mutation and of every permission.
 class Role(IntEnum):
     VIEWER = 10
     LAUNCHER = 20
