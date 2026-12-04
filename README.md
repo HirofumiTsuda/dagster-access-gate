@@ -276,6 +276,9 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check . && uv run mypy src tests
 ```
 
+Every test has a time limit of 20 seconds (`pytest-timeout`, set in `pyproject.toml`), so a test that waits for
+something that never comes fails instead of hanging the run. The slowest honest test takes about half a second.
+
 ## License
 
 MIT
