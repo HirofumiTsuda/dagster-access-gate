@@ -30,6 +30,17 @@ jobs:
 
       - run: uv run pytest
 
+  # The image is what is shipped, so this also checks pyproject.toml, the build backend
+  # and the dagster-access-gate command. The script starts it the way an operator would.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: docker build -t dagster-access-gate:ci .
+
+      - run: scripts/check-image.sh dagster-access-gate:ci
+
   lint:
     runs-on: ubuntu-latest
     steps:

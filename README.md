@@ -13,7 +13,7 @@ in the same pod or task). It does not change or patch Dagster.
 | **Role-based access control** | Refuse a request when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | works (`enforce`); tried against a real `dagster-webserver` 1.13.31 with a mock issuer; **the roles that Dagster+ does not state are not verified** |
 
 **Status: early (0.1.0, not released).** The audit log and the login work, and were tried against a real
-`dagster-webserver` 1.13.31 with a mock identity provider. There is no Docker image yet. See
+`dagster-webserver` 1.13.31 with a mock identity provider. There is a Dockerfile, built and started in CI, but no published image yet. See
 [What is tried and what is not](#what-is-tried-and-what-is-not).
 
 ## Contents
@@ -107,6 +107,24 @@ export DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster
 
 uv run dagster-access-gate     # listens on 0.0.0.0:8080; the audit lines go to stdout
 ```
+
+### As an image
+
+```bash
+docker build -t dagster-access-gate .
+docker run --rm --read-only --cap-drop ALL -p 8080:8080 \
+  -v /etc/gate/idp-public.pem:/keys/idp-public.pem:ro \
+  -e DAGSTER_ACCESS_GATE_UPSTREAM=http://webserver:3000 \
+  -e DAGSTER_ACCESS_GATE_JWT_KEY_FILE=/keys/idp-public.pem \
+  -e DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://idp.example.com \
+  -e DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster \
+  dagster-access-gate
+```
+
+The image is about 75 MB (Alpine, Python 3.13), runs as user 10001 with no shell, and writes nothing, so the file
+system can be read-only. It has a health check (`GET /health`). The configuration is the environment variables below.
+`scripts/check-image.sh IMAGE` is what CI runs: it starts the image read-only with no capabilities and checks `/health`, the
+user, a refusal that is one JSON line on stdout, and that the gate will not start with no identity.
 
 The gate **does not start** without a way to tell who a request is: the keys, at least one issuer, and at
 least one audience. It also refuses an algorithm that is `none` or HMAC, a keys URL that is not https (the
@@ -233,7 +251,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
   on purpose and seeing a test fail.
 - **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions;
   a heavy load; an image; the Helm chart of Dagster; the role table against a real Dagster+ (the roles that it does not state).
-- **Not built yet:** the `alb` source for AWS ALB tokens, the image and its examples, limits and timeouts
+- **Not built yet:** the `alb` source for AWS ALB tokens, a published image and the examples for Compose and Kubernetes, limits and timeouts
   for large requests.
 
 ## Roadmap
@@ -245,7 +263,8 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] The user from a JWT, and a request with no verified identity is refused
 - [ ] The user from an AWS ALB token
 - [x] **Role-based access control**: refuse a request when the role of the user is not enough, with a rehearsal in `audit-only` ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34))
-- [ ] A Docker image, with examples for Docker Compose and Kubernetes
+- [x] A Dockerfile, built and started in CI ([#9](https://github.com/HirofumiTsuda/dagster-access-gate/issues/9))
+- [ ] Examples for Docker Compose and Kubernetes, and a published image
 - [ ] Limits and timeouts for large requests
 - [ ] Tests against each supported Dagster version, on a schedule
 
