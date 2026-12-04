@@ -16,6 +16,40 @@ in the same pod or task). It does not change or patch Dagster.
 `dagster-webserver` 1.13.31 with a mock identity provider. There is no Docker image yet. See
 [What is tried and what is not](#what-is-tried-and-what-is-not).
 
+## Contents
+
+- [Motivation](#motivation)
+- [How it works](#how-it-works)
+- [What a line says](#what-a-line-says)
+- [Run it](#run-it)
+- [Find who did what](#find-who-did-what)
+- [What it covers, and what it does not](#what-it-covers-and-what-it-does-not)
+- [What is tried and what is not](#what-is-tried-and-what-is-not)
+- [Roadmap](#roadmap)
+- [Develop](#develop)
+- [License](#license)
+
+## Motivation
+
+Dagster OSS has no authentication, so anybody who can reach the webserver can do everything in it. Two problems
+follow, and they are why this exists.
+
+1. **Nobody can say who did what.** A run was launched with the wrong config, a schedule was turned off, a run
+   was deleted, a code location was reloaded. Dagster keeps the run, not the person. The tags on a run that the
+   daemon starts (`dagster/schedule_name` and the like) say *what* started it, not *who*. The webserver does not
+   know who is typing. An audit log answers the questions that come after an incident: who launched this run, who
+   stopped it, who turned this schedule on, with what config, and how it ended.
+2. **Everybody who gets in can do everything.** A person who should only look can launch, stop or delete runs,
+   switch schedules and sensors, and reload a code location. Dagster+ has roles for this. OSS has none. Role-based
+   access control means: refuse a mutation when the role of the user is not enough.
+
+A login that only says "who" is half of each answer. Some projects add a login by wrapping the webserver
+(for example [dagster-authkit](https://github.com/maltzsama/dagster-authkit)). This gate takes another path: it
+**sits in front of the webserver and does not change Dagster**, it takes the user from the login you already have
+(a JWT), and it keeps no users, no passwords and no sessions. The audit log comes first because it is useful on
+its own and everything else rests on it: to refuse a mutation by role, the gate has to read each request the way
+Dagster reads it and know who sent it, and that is the part that is built and tested.
+
 ## How it works
 
 ```
@@ -151,6 +185,19 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
   a heavy load; an image; the Helm chart of Dagster.
 - **Not built yet:** the `alb` source for AWS ALB tokens, the image and its examples, limits and timeouts
   for large requests, and role-based access control.
+
+## Roadmap
+
+- [x] Read a request the way Dagster reads it (checked against Dagster's own code)
+- [x] Name the mutations in it, behind an alias or a fragment too
+- [x] One audit line for each mutation, with what it acted on and the config of a launch, and nothing lost to a cut
+- [x] How it ended, and the id of the run that a launch made
+- [x] The user from a JWT, and a request with no verified identity is refused
+- [ ] The user from an AWS ALB token
+- [ ] **Role-based access control**: refuse a mutation when the role of the user is not enough
+- [ ] A Docker image, with examples for Docker Compose and Kubernetes
+- [ ] Limits and timeouts for large requests
+- [ ] Tests against each supported Dagster version, on a schedule
 
 ## Develop
 
