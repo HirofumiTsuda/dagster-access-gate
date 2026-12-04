@@ -8,7 +8,7 @@ from authn_helpers import ALLOW_ALL
 from fake_upstream import serve, unused_url
 from starlette.applications import Starlette
 
-from dagster_access_gate import proxy
+from dagster_access_gate import http_forward, proxy
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.record import EventType, Outcome
 
@@ -224,13 +224,13 @@ async def test_a_read_only_query_is_not_buffered_and_leaves_no_event(
     upstream_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     called: list[int] = []
-    original = proxy._read_body
+    original = http_forward.read_body
 
     async def spy(*args, **kwargs):  # type: ignore[no-untyped-def]
         called.append(1)
         return await original(*args, **kwargs)
 
-    monkeypatch.setattr(proxy, "_read_body", spy)
+    monkeypatch.setattr(http_forward, "read_body", spy)
     audit = ListAuditLog()
     async with gate(
         create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
