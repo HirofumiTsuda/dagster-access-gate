@@ -2,10 +2,10 @@ from pathlib import Path
 
 import httpx
 import pytest
-from dagster_access_gate.authn import JwtAuthenticator, build_authenticator
 from mock_idp import AUDIENCE, ISSUER, MockIdp
 from starlette.datastructures import Headers
 
+from dagster_access_gate.authn import JwtAuthenticator, build_authenticator
 from dagster_access_gate.identity import (
     Identity,
     JwtVerifier,

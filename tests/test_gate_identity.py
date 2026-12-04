@@ -4,13 +4,13 @@ from collections.abc import Iterator
 import httpx
 import pytest
 from audit_helpers import KILL, ListAuditLog
-from dagster_access_gate.authn import JwtAuthenticator
 from fake_upstream import serve, unused_url
 from mock_idp import AUDIENCE, ISSUER, MockIdp, claims
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from dagster_access_gate.authn import JwtAuthenticator
 from dagster_access_gate.identity import JwtVerifier, StaticKeys, UrlKeys
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.record import EventType
