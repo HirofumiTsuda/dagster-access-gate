@@ -35,6 +35,7 @@ dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pytest-timeout>=2.4.0",
     "ruff>=0.17.6",
 ]
 
@@ -42,3 +43,7 @@ dev = [
 asyncio_mode = "auto"
 testpaths = ["tests"]
 asyncio_default_fixture_loop_scope = "function"
+# The slowest honest test takes about half a second. A test that waits for something that never
+# comes must fail, not hang the run (a CI job would run until GitHub stopped it).
+timeout = 20
+timeout_method = "signal"
