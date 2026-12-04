@@ -204,6 +204,10 @@ concurrency limits, reporting asset events), the role is the most restrictive th
 The table is [`mutations.json`](src/dagster_access_gate/mutations.json), and the reasons are in
 [`docs/design.md`](docs/design.md) ("Categories, and roles").
 
+**If a role looks wrong to you, please say so.** Say a launcher is refused for something that Dagster+ lets a launcher
+do. Open an issue with the name of the mutation and the role that you expected. In `audit-only` the lines with
+`allowed: false` show who would be refused, and they are the place to start.
+
 ## What it covers, and what it does not
 
 - **Covered:** every mutation, and the REST posts that report asset events, that go through the gate.
