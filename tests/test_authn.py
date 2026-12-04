@@ -13,7 +13,8 @@ from dagster_access_gate.identity import (
     Rejection,
     StaticKeys,
 )
-from dagster_access_gate.settings import JwtSettings, SettingsError
+from dagster_access_gate.jwt_settings import JwtSettings
+from dagster_access_gate.settings_error import SettingsError
 
 
 @pytest.fixture(scope="module")

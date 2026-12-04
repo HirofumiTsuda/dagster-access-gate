@@ -1,7 +1,8 @@
 import pytest
 
 from dagster_access_gate.mutations import Role
-from dagster_access_gate.settings import Settings, SettingsError
+from dagster_access_gate.settings import Settings
+from dagster_access_gate.settings_error import SettingsError
 
 UPSTREAM = "DAGSTER_ACCESS_GATE_UPSTREAM"
 PREFIX = "DAGSTER_ACCESS_GATE_JWT_"
