@@ -34,11 +34,8 @@ def main() -> None:
     app = create_app(
         settings.upstream,
         audit=StdoutAuditLog(max_run_config=settings.max_run_config),
-        record_run_config=settings.record_run_config,
-        max_response=settings.max_response,
         authenticator=authenticator,
-        mode=settings.mode,
-        roles=settings.roles,
+        policy=settings.policy,
     )
     uvicorn.run(
         app,

@@ -13,6 +13,7 @@ from starlette.applications import Starlette
 
 from dagster_access_gate import events as events_module
 from dagster_access_gate.audit import StdoutAuditLog
+from dagster_access_gate.policy import Policy
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.record import AuditEvent, EventType
 
@@ -241,7 +242,10 @@ async def test_a_launch_through_the_gate_leaves_the_run_config_out_when_told_to(
     audit = ListAuditLog()
     async with gate(
         create_app(
-            upstream_url, audit=audit, record_run_config=False, authenticator=ALLOW_ALL
+            upstream_url,
+            audit=audit,
+            policy=Policy(record_run_config=False),
+            authenticator=ALLOW_ALL,
         )
     ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=JSON)

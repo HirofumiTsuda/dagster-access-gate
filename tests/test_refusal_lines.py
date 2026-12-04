@@ -13,6 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from dagster_access_gate.identity import Identity, Rejected, Rejection
 from dagster_access_gate.mutations import Role
+from dagster_access_gate.policy import Policy
 from dagster_access_gate.proxy import create_app
 from dagster_access_gate.record import Mode
 from dagster_access_gate.roles import RoleMap
@@ -35,8 +36,7 @@ def gate(
         unused_url(),
         audit=audit,
         authenticator=FixedAuthenticator(who),
-        mode=mode,
-        roles=roles,
+        policy=Policy(mode=mode, roles=roles),
     )
     return app, audit
 

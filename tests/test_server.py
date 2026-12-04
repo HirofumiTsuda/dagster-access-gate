@@ -136,8 +136,9 @@ def test_the_settings_of_the_run_config_reach_the_app_and_the_log(
 
     server.main()
 
-    assert seen["record_run_config"] is False
-    assert seen["max_response"] == 4321
+    policy = seen["policy"]
+    assert policy.record_run_config is False  # type: ignore[attr-defined]
+    assert policy.max_response == 4321  # type: ignore[attr-defined]
     assert seen["audit"].max_run_config == 1234  # type: ignore[attr-defined]
 
 
@@ -157,6 +158,7 @@ def test_the_mode_and_the_roles_of_the_settings_reach_the_app(
 
     server.main()
 
-    assert str(given["mode"]) == "enforce"
-    assert given["roles"].users == {"u-1": Role.ADMIN}  # type: ignore[attr-defined]
+    policy = given["policy"]
+    assert str(policy.mode) == "enforce"  # type: ignore[attr-defined]
+    assert policy.roles.users == {"u-1": Role.ADMIN}  # type: ignore[attr-defined]
     assert "app" not in seen

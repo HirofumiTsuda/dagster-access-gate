@@ -145,6 +145,9 @@ Rules, for every source:
     algorithm that is `none`, HMAC or unknown, with a URL that is not https (the loopback excepted), with a key
     file that is missing, is not a key or holds a private key. `create_app` takes the authenticator as a
     required argument, so that there is no way to build a gate that lets everybody in.
+    What else comes from the settings (the mode, the roles, whether the run config is recorded, how much of an answer is
+    read) is one value, `Policy` (`policy.py`), which `Settings.policy` builds and `server.py` passes whole; a test fails
+    when a field is added to `Policy` that `Settings` does not carry.
   - Tried against a real `dagster-webserver` 1.13.31, with a mock IdP that served the key set by URL: no token,
     a wrong signature and an expired token were 401 and each a line without a name; with a good token a read, a
     page of the UI and a `launchRun` went through, and the line of the launch had `sub` and `email`; stdout had
