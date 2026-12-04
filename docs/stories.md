@@ -236,7 +236,7 @@ should only look cannot launch, stop or delete.
 
 - [ ] `D13` is decided first: the roles of `deleteRun` and of the backfill mutations, checked against the
       documentation of Dagster+. The answer is written in `design.md` and in `mutations.json`.
-- [ ] Settings: `DAGSTER_ACCESS_GATE_MODE` (`audit-only`, the default, or `enforce`), `..._ROLES_GROUPS`
+- [x] Settings: `DAGSTER_ACCESS_GATE_MODE` (`audit-only`, the default, or `enforce`), `..._ROLES_GROUPS`
       (`group=ROLE,...`), `..._ROLES_USERS` (`user=ROLE,...`), `..._DEFAULT_ROLE`. In `enforce` the gate
       **refuses to start** if nobody can get a role (no group, no user, no default), if a role is not one of the
       four, or if a group map is set and `GROUPS_CLAIM` is not.

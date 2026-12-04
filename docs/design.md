@@ -470,6 +470,17 @@ role, optional per-user entries, a default that is **deny**; the highest role of
     reads, from the installed Dagster, the permissions that each mutation asks for, takes the highest role of them from
     `PERMISSION_ROLES`, and compares. A permission that Dagster adds and that `PERMISSION_ROLES` does not list fails a
     test, so that a person decides its role and looks in the page again.
+- **Who gets which role, and what a request needs (built 2026-12-04; not yet in the path of a request).** `roles.py`.
+  `RoleMap` holds the map from group to role, the map from user (the subject, exactly, or the email, without regard to
+  case) to role, and an optional default role for everybody who is identified. The highest role that applies wins, and
+  an entry never lowers another. `judge` takes the events of a request and the role (or none) and says whether it may go
+  on, and what was refused: a user with **no role is refused for everything**; **reading needs the lowest role**; a
+  mutation needs the role of the table, and one that the table does not know needs ADMIN; a REST post that reports an
+  asset event needs EDITOR; **a request with a mutation that is not allowed is refused whole**; a request that cannot be
+  read is refused for every role. Settings: `DAGSTER_ACCESS_GATE_MODE` (`audit-only` by default, or `enforce`),
+  `..._ROLES_GROUPS` and `..._ROLES_USERS` (`name=ROLE,name=ROLE`; the role is what follows the last `=`, so a name may
+  hold one and may not hold a comma), `..._DEFAULT_ROLE`. In `enforce` the gate **does not start** if nobody can get a
+  role, or if a group map is set and `JWT_GROUPS_CLAIM` is not. A wrong entry is refused in `audit-only` too.
 - **Version drift** is absorbed in three places: the table (a union, an unknown one still recorded), a CI
   test that fails when the installed Dagster has a mutation that the table does not know (run on the newest
   and on the oldest supported Dagster, on a schedule), and an integration test of the behaviour of a real

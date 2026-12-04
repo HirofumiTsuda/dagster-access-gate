@@ -1,5 +1,6 @@
 import pytest
 
+from dagster_access_gate.mutations import Role
 from dagster_access_gate.settings import Settings, SettingsError
 
 UPSTREAM = "DAGSTER_ACCESS_GATE_UPSTREAM"
@@ -252,3 +253,146 @@ def test_the_gate_refuses_an_empty_name_of_claim(name: str) -> None:
 def test_with_no_identity_setting_at_all_the_message_says_what_is_missing() -> None:
     with pytest.raises(SettingsError, match="identity"):
         Settings.from_environ({UPSTREAM: "http://x"})
+
+
+MODE = "DAGSTER_ACCESS_GATE_MODE"
+ROLES_GROUPS = "DAGSTER_ACCESS_GATE_ROLES_GROUPS"
+ROLES_USERS = "DAGSTER_ACCESS_GATE_ROLES_USERS"
+DEFAULT_ROLE = "DAGSTER_ACCESS_GATE_DEFAULT_ROLE"
+
+
+def enforcing(**changes: str | None) -> dict[str, str]:
+    env = {
+        **jwt_of(GROUPS_CLAIM="groups"),
+        MODE: "enforce",
+        ROLES_GROUPS: "admins=ADMIN",
+    }
+    for name, value in changes.items():
+        key = {
+            "mode": MODE,
+            "groups": ROLES_GROUPS,
+            "users": ROLES_USERS,
+            "default": DEFAULT_ROLE,
+            "claim": PREFIX + "GROUPS_CLAIM",
+        }[name]
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+    return env
+
+
+def test_the_mode_is_audit_only_by_default_and_nobody_has_a_role() -> None:
+    settings = Settings.from_environ(jwt_of())
+
+    assert settings.mode.value == "audit-only"
+    assert settings.roles.can_give_a_role() is False
+
+
+@pytest.mark.parametrize("value", ["enforce", "ENFORCE", " enforce "])
+def test_the_mode_can_be_enforce(value: str) -> None:
+    assert Settings.from_environ(enforcing(mode=value)).mode.value == "enforce"
+
+
+@pytest.mark.parametrize("value", ["", "audit", "enforcing", "on", "off"])
+def test_a_mode_that_is_neither_is_refused(value: str) -> None:
+    with pytest.raises(SettingsError, match=MODE):
+        Settings.from_environ(enforcing(mode=value))
+
+
+def test_the_roles_of_groups_and_users_are_read() -> None:
+    env = enforcing(
+        groups="admins=ADMIN, data-eng=editor ,analysts=VIEWER",
+        users="alice@example.com=LAUNCHER,u-123=admin",
+        default="viewer",
+    )
+
+    roles = Settings.from_environ(env).roles
+
+    assert roles.groups == {
+        "admins": Role.ADMIN,
+        "data-eng": Role.EDITOR,
+        "analysts": Role.VIEWER,
+    }
+    assert roles.users == {"alice@example.com": Role.LAUNCHER, "u-123": Role.ADMIN}
+    assert roles.default is Role.VIEWER
+
+
+def test_a_group_name_may_hold_an_equals_sign_because_the_role_is_after_the_last_one() -> (
+    None
+):
+    roles = Settings.from_environ(enforcing(groups="cn=admins=ADMIN")).roles
+
+    assert roles.groups == {"cn=admins": Role.ADMIN}
+
+
+def test_a_group_name_cannot_hold_a_comma_because_a_comma_ends_the_entry() -> None:
+    with pytest.raises(SettingsError, match=ROLES_GROUPS):
+        Settings.from_environ(enforcing(groups="cn=admins,ou=x=ADMIN"))
+
+
+@pytest.mark.parametrize("name", ["groups", "users"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "admins",
+        "admins=",
+        "=ADMIN",
+        "admins=BOSS",
+        "admins=ADMIN,ops",
+        "a=ADMIN,a=VIEWER",
+    ],
+)
+def test_a_role_entry_that_is_not_name_equals_role_is_refused(
+    name: str, value: str
+) -> None:
+    variable = ROLES_GROUPS if name == "groups" else ROLES_USERS
+    env = enforcing(**{name: value}) | {ROLES_USERS: "u=ADMIN"}
+    env[variable] = value
+
+    with pytest.raises(SettingsError, match=variable):
+        Settings.from_environ(env)
+
+
+@pytest.mark.parametrize("value", ["BOSS", "none", "0", "ADMIN,VIEWER"])
+def test_a_default_role_that_is_not_one_of_the_four_is_refused(value: str) -> None:
+    with pytest.raises(SettingsError, match=DEFAULT_ROLE):
+        Settings.from_environ(enforcing(default=value))
+
+
+def test_an_empty_default_role_means_none() -> None:
+    assert Settings.from_environ(enforcing(default="")).roles.default is None
+
+
+def test_enforce_refuses_to_start_when_nobody_can_get_a_role() -> None:
+    env = enforcing(groups=None)
+
+    with pytest.raises(SettingsError, match="nobody"):
+        Settings.from_environ(env)
+
+
+def test_enforce_refuses_to_start_with_a_group_map_and_no_claim_that_holds_the_groups() -> (
+    None
+):
+    with pytest.raises(SettingsError, match="GROUPS_CLAIM"):
+        Settings.from_environ(enforcing(claim=None))
+
+
+def test_enforce_starts_with_only_users_or_only_a_default_and_no_groups_claim() -> None:
+    by_user = enforcing(groups=None, users="u-1=ADMIN", claim=None)
+    by_default = enforcing(groups=None, default="VIEWER", claim=None)
+
+    assert Settings.from_environ(by_user).roles.users == {"u-1": Role.ADMIN}
+    assert Settings.from_environ(by_default).roles.default is Role.VIEWER
+
+
+def test_audit_only_accepts_roles_that_are_set_but_does_not_need_any() -> None:
+    env = jwt_of(GROUPS_CLAIM="groups") | {ROLES_GROUPS: "admins=ADMIN"}
+
+    assert Settings.from_environ(env).roles.groups == {"admins": Role.ADMIN}
+    assert Settings.from_environ(jwt_of()).mode.value == "audit-only"
+
+
+def test_audit_only_still_refuses_a_role_entry_that_is_wrong() -> None:
+    with pytest.raises(SettingsError, match=ROLES_GROUPS):
+        Settings.from_environ(jwt_of() | {ROLES_GROUPS: "admins=BOSS"})

@@ -1,7 +1,7 @@
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -10,8 +10,10 @@ from dagster_access_gate.identity import (
     DEFAULT_ALGORITHMS,
     LOOPBACK_HOSTS,
 )
+from dagster_access_gate.mutations import Role
 from dagster_access_gate.proxy_limits import MAX_RESPONSE
-from dagster_access_gate.record import MAX_RUN_CONFIG
+from dagster_access_gate.record import MAX_RUN_CONFIG, Mode
+from dagster_access_gate.roles import RoleMap
 
 UPSTREAM_VARIABLE: Final = "DAGSTER_ACCESS_GATE_UPSTREAM"
 HOST_VARIABLE: Final = "DAGSTER_ACCESS_GATE_HOST"
@@ -19,6 +21,11 @@ PORT_VARIABLE: Final = "DAGSTER_ACCESS_GATE_PORT"
 RECORD_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG"
 MAX_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG"
 MAX_RESPONSE_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_RESPONSE"
+
+MODE_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MODE"
+ROLES_GROUPS_VARIABLE: Final = "DAGSTER_ACCESS_GATE_ROLES_GROUPS"
+ROLES_USERS_VARIABLE: Final = "DAGSTER_ACCESS_GATE_ROLES_USERS"
+DEFAULT_ROLE_VARIABLE: Final = "DAGSTER_ACCESS_GATE_DEFAULT_ROLE"
 
 JWT_PREFIX: Final = "DAGSTER_ACCESS_GATE_JWT_"
 JWT_HEADER_VARIABLE: Final = JWT_PREFIX + "HEADER"
@@ -73,14 +80,23 @@ class Settings:
     record_run_config: bool = True
     max_run_config: int = MAX_RUN_CONFIG
     max_response: int = MAX_RESPONSE
+    mode: Mode = Mode.AUDIT_ONLY
+    roles: RoleMap = field(default_factory=RoleMap)
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> "Settings":
+        jwt = _jwt(environ)
+        mode = _mode(environ.get(MODE_VARIABLE))
+        roles = _roles(environ)
+        if mode is Mode.ENFORCE:
+            _check_enforce(roles, jwt)
         return cls(
             upstream=_upstream(environ.get(UPSTREAM_VARIABLE, "")),
             host=environ.get(HOST_VARIABLE, DEFAULT_HOST),
             port=_port(environ.get(PORT_VARIABLE)),
-            jwt=_jwt(environ),
+            jwt=jwt,
+            mode=mode,
+            roles=roles,
             record_run_config=_yes_or_no(environ.get(RECORD_RUN_CONFIG_VARIABLE)),
             max_run_config=_positive(
                 environ.get(MAX_RUN_CONFIG_VARIABLE),
@@ -244,3 +260,64 @@ def _claim(value: str | None, variable: str, default: str) -> str:
     if not value.strip():
         raise SettingsError(f"{variable} must be the name of a claim")
     return value.strip()
+
+
+def _mode(value: str | None) -> Mode:
+    if value is None:
+        return Mode.AUDIT_ONLY
+    try:
+        return Mode(value.strip().lower())
+    except ValueError:
+        raise SettingsError(
+            f"{MODE_VARIABLE} must be audit-only or enforce, got {value!r}"
+        ) from None
+
+
+def _role(name: str, variable: str, where: str) -> Role:
+    try:
+        return Role[name.strip().upper()]
+    except KeyError:
+        raise SettingsError(
+            f"{variable}: {where} has {name!r}, which is not one of {[r.name for r in Role]}"
+        ) from None
+
+
+def _role_entries(value: str | None, variable: str) -> dict[str, Role]:
+    """`name=ROLE,name=ROLE`: the role is what follows the last `=`, so a name may hold one; a name holds no comma."""
+    entries: dict[str, Role] = {}
+    for item in (value or "").split(","):
+        if not item.strip():
+            continue
+        name, separator, role = item.rpartition("=")
+        name = name.strip()
+        if not separator or not name or not role.strip():
+            raise SettingsError(
+                f"{variable}: {item.strip()!r} is not of the form name=ROLE"
+            )
+        if name in entries:
+            raise SettingsError(f"{variable}: {name!r} is given twice")
+        entries[name] = _role(role, variable, item.strip())
+    return entries
+
+
+def _roles(environ: Mapping[str, str]) -> RoleMap:
+    default = environ.get(DEFAULT_ROLE_VARIABLE, "").strip()
+    return RoleMap(
+        groups=_role_entries(environ.get(ROLES_GROUPS_VARIABLE), ROLES_GROUPS_VARIABLE),
+        users=_role_entries(environ.get(ROLES_USERS_VARIABLE), ROLES_USERS_VARIABLE),
+        default=_role(default, DEFAULT_ROLE_VARIABLE, "the value") if default else None,
+    )
+
+
+def _check_enforce(roles: RoleMap, jwt: JwtSettings) -> None:
+    # A gate that refuses what a user has no role for, and gives nobody a role, would refuse everything;
+    # one that maps groups to roles and does not read the groups would give nobody a role either.
+    if not roles.can_give_a_role():
+        raise SettingsError(
+            f"in {Mode.ENFORCE.value} mode nobody would get a role: set {ROLES_GROUPS_VARIABLE}, "
+            f"{ROLES_USERS_VARIABLE} or {DEFAULT_ROLE_VARIABLE}"
+        )
+    if roles.groups and jwt.groups_claim is None:
+        raise SettingsError(
+            f"{ROLES_GROUPS_VARIABLE} is set but {JWT_GROUPS_CLAIM_VARIABLE} is not: the groups are never read"
+        )
