@@ -37,6 +37,8 @@ def main() -> None:
         record_run_config=settings.record_run_config,
         max_response=settings.max_response,
         authenticator=authenticator,
+        mode=settings.mode,
+        roles=settings.roles,
     )
     uvicorn.run(
         app,

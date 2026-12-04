@@ -470,7 +470,7 @@ role, optional per-user entries, a default that is **deny**; the highest role of
     reads, from the installed Dagster, the permissions that each mutation asks for, takes the highest role of them from
     `PERMISSION_ROLES`, and compares. A permission that Dagster adds and that `PERMISSION_ROLES` does not list fails a
     test, so that a person decides its role and looks in the page again.
-- **Who gets which role, and what a request needs (built 2026-12-04; not yet in the path of a request).** `roles.py`.
+- **Who gets which role, and what a request needs (built 2026-12-04, and in the path of a request the same day).** `roles.py`, `proxy.py`.
   `RoleMap` holds the map from group to role, the map from user (the subject, exactly, or the email, without regard to
   case) to role, and an optional default role for everybody who is identified. The highest role that applies wins, and
   an entry never lowers another. `judge` takes the events of a request and the role (or none) and says whether it may go
@@ -481,6 +481,17 @@ role, optional per-user entries, a default that is **deny**; the highest role of
   `..._ROLES_GROUPS` and `..._ROLES_USERS` (`name=ROLE,name=ROLE`; the role is what follows the last `=`, so a name may
   hold one and may not hold a comma), `..._DEFAULT_ROLE`. In `enforce` the gate **does not start** if nobody can get a
   role, or if a group map is set and `JWT_GROUPS_CLAIM` is not. A wrong entry is refused in `audit-only` too.
+  **In the path of a request:** after the identity, the gate plans the events of the request, takes the role of the user
+  and, in `enforce`, asks `judge`. If it is not allowed, nothing is sent on: the answer is `403 Forbidden` with no
+  reason, and each event that was refused is a line with `event_type` `refused`, the `role`, the `required_role`,
+  `allowed: false` and **no `outcome`** (it did not run); a request that has no event of its own (a read, with no role)
+  gets one line of its own. The events that were allowed in a request that is refused whole are not written: they did
+  not run. A WebSocket without a role is closed (1008) before the webserver is reached. In `audit-only` the gate passes
+  everything and **rehearses**: every line carries `role`, `required_role` and `allowed`, which say what `enforce` would
+  have done; they are `null` when no role is configured, because `allowed: false` on every line would say something
+  that nobody decided. Tested with the corpus of S1 (a viewer never gets a mutation through; a role one step below the
+  one needed is refused and the role needed is passed on), with every mutation of the table in each of the four ways that
+  Dagster reads a query, and against a real `dagster-webserver` 1.13.31.
 - **Version drift** is absorbed in three places: the table (a union, an unknown one still recorded), a CI
   test that fails when the installed Dagster has a mutation that the table does not know (run on the newest
   and on the oldest supported Dagster, on a schedule), and an integration test of the behaviour of a real

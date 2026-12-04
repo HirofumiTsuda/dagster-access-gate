@@ -231,25 +231,28 @@ should only look cannot launch, stop or delete.
   `refused` line for each mutation (or for the request, when it is not a mutation) with the `role` of the user and
   the `required_role`. The lines of the mutations that are allowed carry the `role` too.
 - A WebSocket needs VIEWER when it is opened.
+- **`audit-only` rehearses** (decided 2026-12-04): it passes everything, and puts the `role`, the `required_role` and `allowed`
+  on the lines, so that an operator sees who `enforce` would refuse before turning it on. With no role configured they
+  are `null`. A refused line has no `outcome`: it did not run.
 
 **Tasks**
 
-- [ ] `D13` is decided first: the roles of `deleteRun` and of the backfill mutations, checked against the
+- [x] `D13` is decided first (2026-12-04, Dagster+ is the authority): the roles of `deleteRun` and of the backfill mutations, checked against the
       documentation of Dagster+. The answer is written in `design.md` and in `mutations.json`.
 - [x] Settings: `DAGSTER_ACCESS_GATE_MODE` (`audit-only`, the default, or `enforce`), `..._ROLES_GROUPS`
       (`group=ROLE,...`), `..._ROLES_USERS` (`user=ROLE,...`), `..._DEFAULT_ROLE`. In `enforce` the gate
       **refuses to start** if nobody can get a role (no group, no user, no default), if a role is not one of the
       four, or if a group map is set and `GROUPS_CLAIM` is not.
-- [ ] **The bypass tests come first.** The corpus of S1 goes through the gate with a role one step below the one
+- [x] **The bypass tests come first.** The corpus of S1 goes through the gate with a role one step below the one
       that its mutation needs: whatever Dagster's own endpoint would execute as a mutation, the upstream is
       **never called**. And for every mutation of the installed Dagster, a role below the table is refused and
       the role of the table is passed on.
-- [ ] The cases above each have a test: no role, each of the four roles on reading, an unknown mutation, a REST
+- [x] The cases above each have a test: no role, each of the four roles on reading, an unknown mutation, a REST
       post, several mutations in a request (one denied), an unreadable request, a GraphiQL view, a WebSocket.
-- [ ] With a real Dagster: a VIEWER cannot launch, a LAUNCHER can, a LAUNCHER cannot reload a code location, an
+- [x] With a real Dagster (1.13.31, mock issuer, 2026-12-04): a VIEWER cannot launch, a LAUNCHER can, a LAUNCHER cannot reload a code location, an
       ADMIN can.
-- [ ] The record: `role` and `required_role` on the lines, `refused` as an event type; the design is updated.
-- [ ] The README says how to turn it on and what each role may do (a table from `mutations.json`).
+- [x] The record: `role`, `required_role` and `allowed` on the lines, `refused` as an event type; the design is updated.
+- [x] The README says how to turn it on and what each role may do (a table from `mutations.json`).
 
 Depends on: S1, S2, S3. Decide first: D13.
 

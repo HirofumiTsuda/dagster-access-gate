@@ -10,7 +10,7 @@ in the same pod or task). It does not change or patch Dagster.
 |---|---|---|
 | **Audit log** | One JSON line for each mutation: who, what, on which job, run, schedule or asset, with what config, and how it ended, including the id of the run that a launch made. You can search it with DuckDB or Athena. | works |
 | **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; **not yet tried with a real login**; the AWS ALB format is next |
-| **Role-based access control** | Refuse a mutation when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | **planned, not built** |
+| **Role-based access control** | Refuse a request when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | works (`enforce`); tried against a real `dagster-webserver` 1.13.31 with a mock issuer; **the roles that Dagster+ does not state are not verified** |
 
 **Status: early (0.1.0, not released).** The audit log and the login work, and were tried against a real
 `dagster-webserver` 1.13.31 with a mock identity provider. There is no Docker image yet. See
@@ -23,7 +23,7 @@ in the same pod or task). It does not change or patch Dagster.
 - [What a line says](#what-a-line-says)
 - [Run it](#run-it)
 - [Find who did what](#find-who-did-what)
-- [Roles (planned)](#roles-planned)
+- [Roles](#roles)
 - [What it covers, and what it does not](#what-it-covers-and-what-it-does-not)
 - [What is tried and what is not](#what-is-tried-and-what-is-not)
 - [Roadmap](#roadmap)
@@ -72,7 +72,7 @@ browser -> [login: ALB, IAP, oauth2-proxy ...] -> [dagster-access-gate :8080] ->
 One line is one JSON object on one line of stdout, for each mutation. A launch looks like this:
 
 ```json
-{"schema_version":1,"event_type":"mutation","time":"2026-12-04T00:08:55.664Z","request_id":"188285ea9d164d85a8497a6f2ff40ddb","mode":"audit-only","sub":"u-alice","email":"alice@example.com","peer_ip":"127.0.0.1","forwarded_for":null,"method":"POST","path":"/graphql","http_status":200,"index":0,"operation":"launchRun","alias":null,"operation_name":null,"category":"launch","outcome":"success","result_type":"LaunchRunSuccess","error_message":null,"targets":["job:demo/__repository__/demo_job","run:fbf28b0c-b62a-4079-8cae-11a8cac53075"],"detail":null,"run_config":"{\"ops\":{\"hello\":{\"config\":{\"n\":7}}}}","truncated":[],"reason":null}
+{"schema_version":1,"event_type":"mutation","time":"2026-12-04T00:08:55.664Z","request_id":"188285ea9d164d85a8497a6f2ff40ddb","mode":"audit-only","role":null,"required_role":null,"allowed":null,"sub":"u-alice","email":"alice@example.com","peer_ip":"127.0.0.1","forwarded_for":null,"method":"POST","path":"/graphql","http_status":200,"index":0,"operation":"launchRun","alias":null,"operation_name":null,"category":"launch","outcome":"success","result_type":"LaunchRunSuccess","error_message":null,"targets":["job:demo/__repository__/demo_job","run:fbf28b0c-b62a-4079-8cae-11a8cac53075"],"detail":null,"run_config":"{\"ops\":{\"hello\":{\"config\":{\"n\":7}}}}","truncated":[],"reason":null}
 ```
 
 - `sub`, `email`: the verified user. `operation`, `alias`, `category`: what was done.
@@ -81,7 +81,12 @@ One line is one JSON object on one line of stdout, for each mutation. A launch l
 - `outcome` (`success`, `error`, `unknown`), `result_type`, `error_message`: how it ended.
 - `run_config`: the run config of a launch (it can be turned off).
 - One mutation is one line, so a request with two mutations writes two lines with the same `request_id`.
-- A refused request is a line with `event_type` `unauthenticated` and a `reason`, and **no name**.
+- `role`, `required_role`, `allowed`: the role of the user, the role that the event needed, and whether it was enough.
+  In `audit-only` nothing is refused, and they say what `enforce` **would** have done. They are `null` when no role
+  is configured.
+- A request with no verified identity is a line with `event_type` `unauthenticated` and a `reason`, and **no name**.
+- A request that `enforce` refused for the role is a line with `event_type` `refused` (and the `operation` that was
+  not allowed), `http_status` 403 and **no `outcome`**: it did not run.
 - A value that is too long for a line is cut, named in `truncated`, and **written whole in extra lines**
   (`event_type` `overflow`, in chunks), so nothing is lost. A line is never longer than about 12 KB.
 
@@ -122,6 +127,9 @@ so that the gate is the only way to it.
 | `DAGSTER_ACCESS_GATE_JWT_ALGORITHMS` | `ES256,RS256` | only ES/RS/PS algorithms are allowed |
 | `DAGSTER_ACCESS_GATE_JWT_LEEWAY` | `30` | seconds of clock difference that are accepted |
 | `DAGSTER_ACCESS_GATE_JWT_SUBJECT_CLAIM`, `..._EMAIL_CLAIM`, `..._GROUPS_CLAIM` | `sub`, `email`, (none) | the names of the claims |
+| `DAGSTER_ACCESS_GATE_MODE` | `audit-only` | `enforce` refuses what the role does not allow; `audit-only` only records what it would refuse |
+| `DAGSTER_ACCESS_GATE_ROLES_GROUPS`, `..._ROLES_USERS` | (none) | `name=ROLE,name=ROLE`: a role for a group, or for a user (the `sub`, or the email in any case) |
+| `DAGSTER_ACCESS_GATE_DEFAULT_ROLE` | (none) | the role of everybody who is identified |
 | `DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG` | `true` | record the run config of a launch |
 | `DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG` | `8192` | characters of it in the line (the rest goes to `overflow` lines) |
 | `DAGSTER_ACCESS_GATE_MAX_RESPONSE` | `1048576` | the most of an answer that is read to find the run id |
@@ -160,10 +168,26 @@ GROUP BY request_id, field;
 Because a run config is stored by Dagster itself, a run that was launched and later deleted is still
 joined to its launch by `run:<id>`, and its config is in the record.
 
-## Roles (planned)
+## Roles
 
-Role-based access control is not built yet, but the table of what each role may do is. The roles are those of
-Dagster+: VIEWER < LAUNCHER < EDITOR < ADMIN, and each includes the ones before it.
+The roles are those of Dagster+: VIEWER < LAUNCHER < EDITOR < ADMIN, and each includes the ones before it.
+A user gets the **highest** role that applies: from a group in the claim `GROUPS_CLAIM`, from the user (the `sub`, or
+the email), or from the default role. **A user with no role is refused for everything** but `GET /health`.
+
+**Turn it on in two steps.** First run in `audit-only` (the default) with the roles set: nothing is refused, and each
+line says `allowed: false` where `enforce` would refuse. Look at who would be refused, then set `MODE=enforce`.
+
+```bash
+export DAGSTER_ACCESS_GATE_JWT_GROUPS_CLAIM=groups
+export DAGSTER_ACCESS_GATE_ROLES_GROUPS="viewers=VIEWER,ops=LAUNCHER,data-eng=EDITOR,admins=ADMIN"
+# first: audit-only, and look at the lines with allowed=false; then:
+export DAGSTER_ACCESS_GATE_MODE=enforce
+```
+
+In `enforce`, a refusal is a `403 Forbidden` that does not say why, and nothing reaches the webserver. A request with
+several mutations is refused whole if one is not allowed. A request that cannot be read is refused for every role.
+A WebSocket needs a role when it is opened. A mutation that the table does not know needs ADMIN. The gate **does not
+start** in `enforce` if nobody could get a role, or if groups are mapped and `GROUPS_CLAIM` is not set.
 
 | Role | May do |
 |---|---|
@@ -191,7 +215,7 @@ The table is [`mutations.json`](src/dagster_access_gate/mutations.json), and the
   can read them and how long they are kept.
 - **The gate is in the path:** when it is down, the UI is down.
 - **A WebSocket** is checked when it is opened, not again while it lives.
-- **No role-based access control yet.** It records, it does not refuse by role (see the table at the top).
+- **Roles are only as good as the table.** Where Dagster+ says nothing the role is a guess (see "Roles"), and the groups come from the token: whoever can change them at the identity provider can change the roles.
 
 The reasoning, the threats and the open questions are in [`docs/threat-model.md`](docs/threat-model.md)
 and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/stories.md).
@@ -200,12 +224,13 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 
 - **Tried:** against `dagster-webserver` 1.13.31 with a small job: launching a run through the gate puts the
   run id in the line, the same id that the client got; a refused request is a line with no name; stdout holds
-  only JSON lines. The tests (about 960) include hostile input, and most rules were checked by breaking them
+  only JSON lines; with roles set, a viewer could not launch, a launcher could, a launcher could not reload the
+  workspace and an editor could. The tests (about 1,500) include hostile input, and most rules were checked by breaking them
   on purpose and seeing a test fail.
 - **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions;
-  a heavy load; an image; the Helm chart of Dagster.
+  a heavy load; an image; the Helm chart of Dagster; the role table against a real Dagster+ (the roles that it does not state).
 - **Not built yet:** the `alb` source for AWS ALB tokens, the image and its examples, limits and timeouts
-  for large requests, and role-based access control.
+  for large requests.
 
 ## Roadmap
 
@@ -215,7 +240,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] How it ended, and the id of the run that a launch made
 - [x] The user from a JWT, and a request with no verified identity is refused
 - [ ] The user from an AWS ALB token
-- [ ] **Role-based access control**: refuse a mutation when the role of the user is not enough ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34), next)
+- [x] **Role-based access control**: refuse a request when the role of the user is not enough, with a rehearsal in `audit-only` ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34))
 - [ ] A Docker image, with examples for Docker Compose and Kubernetes
 - [ ] Limits and timeouts for large requests
 - [ ] Tests against each supported Dagster version, on a schedule
