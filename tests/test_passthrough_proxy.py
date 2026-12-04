@@ -199,6 +199,31 @@ def test_a_close_by_the_upstream_reaches_the_client(upstream_url: str) -> None:
     assert message["type"] == "websocket.close"
 
 
+def test_the_close_code_of_the_upstream_reaches_the_client(upstream_url: str) -> None:
+    # The fake upstream closes with 4001 when it is sent "close".
+    with (
+        TestClient(create_app(upstream_url, authenticator=ALLOW_ALL)) as client,
+        client.websocket_connect("/graphql", subprotocols=GRAPHQL_WS) as ws,
+    ):
+        ws.send_text("close")
+        message = ws.receive()
+
+    assert message["code"] == 4001
+
+
+def test_messages_come_back_in_the_order_they_were_sent(upstream_url: str) -> None:
+    sent = [f"m{n}" for n in range(50)]
+    with (
+        TestClient(create_app(upstream_url, authenticator=ALLOW_ALL)) as client,
+        client.websocket_connect("/graphql", subprotocols=GRAPHQL_WS) as ws,
+    ):
+        for text in sent:
+            ws.send_text(text)
+        received = [ws.receive_text() for _ in sent]
+
+    assert received == [f"echo:{t}" for t in sent]
+
+
 def test_a_websocket_to_an_unreachable_upstream_is_refused() -> None:
     with (
         TestClient(create_app(unused_url(), authenticator=ALLOW_ALL)) as client,

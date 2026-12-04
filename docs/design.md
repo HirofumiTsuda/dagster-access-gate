@@ -470,7 +470,7 @@ role, optional per-user entries, a default that is **deny**; the highest role of
     reads, from the installed Dagster, the permissions that each mutation asks for, takes the highest role of them from
     `PERMISSION_ROLES`, and compares. A permission that Dagster adds and that `PERMISSION_ROLES` does not list fails a
     test, so that a person decides its role and looks in the page again.
-- **Who gets which role, and what a request needs (built 2026-12-04, and in the path of a request the same day).** `roles.py`, `proxy.py`.
+- **Who gets which role, and what a request needs (built 2026-12-04, and in the path of a request the same day).** `roles.py`, `proxy.py` (the path of a request), `refusals.py` (the answers and the lines of a refusal), `http_forward.py` and `websocket_forward.py` (the forwarding).
   `RoleMap` holds the map from group to role, the map from user (the subject, exactly, or the email, without regard to
   case) to role, and an optional default role for everybody who is identified. The highest role that applies wins, and
   an entry never lowers another. `judge` takes the events of a request and the role (or none) and says whether it may go
