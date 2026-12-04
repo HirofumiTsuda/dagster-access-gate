@@ -9,10 +9,10 @@ from typing import Any, Final
 from starlette.requests import HTTPConnection, Request
 
 from dagster_access_gate.analysis import Analysis, RootField, analyze
-from dagster_access_gate.identity import Identity, Rejection
-from dagster_access_gate.mutations import Category, lookup
+from dagster_access_gate.identity import Identity
+from dagster_access_gate.mutations import Category, Role, lookup
 from dagster_access_gate.reading import Read, Reason, Unreadable, read_request
-from dagster_access_gate.record import AuditEvent, EventType, Outcome
+from dagster_access_gate.record import AuditEvent, EventType, Mode, Outcome
 from dagster_access_gate.results import read_results
 from dagster_access_gate.target import is_ascii_target
 from dagster_access_gate.targets import extract
@@ -234,49 +234,41 @@ def unreadable_event(
     return _named(event, identity) if identity else event
 
 
-def refused_event(
+def refusal_event(
     connection: HTTPConnection,
     *,
+    event_type: EventType,
     request_id: str,
     status: int | None,
     time: datetime,
-    identity: Identity,
-    required: str | None,
-    role: str | None,
+    mode: Mode,
+    reason: str | None = None,
+    identity: Identity | None = None,
+    role: Role | None = None,
+    required_role: Role | None = None,
+    allowed: bool | None = None,
+    of: AuditEvent | None = None,
 ) -> AuditEvent:
-    """A refusal by role of a request that has no event of its own (a read, a page, a WebSocket)."""
-    return _named(
-        _event(
-            connection,
-            request_id,
-            status,
-            time,
-            EventType.REFUSED,
-            role=role,
-            required_role=required,
-            allowed=False,
-        ),
-        identity,
-    )
+    """The line of any refusal, built in one place.
 
-
-def unauthenticated_event(
-    connection: HTTPConnection,
-    *,
-    request_id: str,
-    status: int | None,
-    time: datetime,
-    reason: Rejection,
-) -> AuditEvent:
-    """A refusal: who it was is not known, so no name, and why is only in the record, not in the answer."""
-    return _event(
-        connection,
-        request_id,
-        status,
-        time,
-        EventType.UNAUTHENTICATED,
-        reason=reason.value,
+    What every refusal has is set here: the mode, the status, and no outcome (it did not run, and
+    "unknown" would say that nobody knows). The user is named only when the gate knows who it is: a
+    request with no verified identity is not put on anybody. `of` is the event of the request that
+    was refused, when it has one; otherwise the line is one of its own.
+    """
+    event = of or _event(connection, request_id, status, time, event_type)
+    event = replace(
+        event,
+        event_type=event_type,
+        http_status=status,
+        outcome=None,
+        mode=mode,
+        reason=reason or event.reason,
+        role=role.name if role else None,
+        required_role=required_role.name if required_role else None,
+        allowed=allowed,
     )
+    return _named(event, identity) if identity else event
 
 
 def _mutation_events(
