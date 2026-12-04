@@ -2,19 +2,18 @@
 role is not enough (403). Nothing of a refused request is sent on."""
 
 import uuid
-from dataclasses import replace
 from datetime import UTC, datetime
 from http import HTTPStatus
 
-from starlette.requests import HTTPConnection, Request
+from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.websockets import WebSocket
 
 from dagster_access_gate.audit import AuditLog
-from dagster_access_gate.events import refused_event, unauthenticated_event
+from dagster_access_gate.events import refusal_event
 from dagster_access_gate.identity import Identity, Rejection
 from dagster_access_gate.mutations import Role
-from dagster_access_gate.record import AuditEvent, EventType, Mode
+from dagster_access_gate.record import EventType, Mode
 from dagster_access_gate.roles import Verdict
 
 
@@ -31,11 +30,14 @@ def unauthenticated(
     unavailable = reason is Rejection.KEYS_UNAVAILABLE
     status = HTTPStatus.SERVICE_UNAVAILABLE if unavailable else HTTPStatus.UNAUTHORIZED
     audit.emit(
-        replace(
-            unauthenticated_event(
-                request, request_id=request_id, status=status, time=now, reason=reason
-            ),
+        refusal_event(
+            request,
+            event_type=EventType.UNAUTHENTICATED,
+            request_id=request_id,
+            status=status,
+            time=now,
             mode=mode,
+            reason=reason.value,
         )
     )
     if unavailable:
@@ -49,54 +51,16 @@ def unauthenticated_websocket(
     audit: AuditLog, websocket: WebSocket, reason: Rejection, mode: Mode
 ) -> None:
     audit.emit(
-        replace(
-            unauthenticated_event(
-                websocket,
-                request_id=uuid.uuid4().hex,
-                status=None,
-                time=datetime.now(UTC),
-                reason=reason,
-            ),
+        refusal_event(
+            websocket,
+            event_type=EventType.UNAUTHENTICATED,
+            request_id=uuid.uuid4().hex,
+            status=None,
+            time=datetime.now(UTC),
             mode=mode,
+            reason=reason.value,
         )
     )
-
-
-def _by_role(
-    connection: HTTPConnection,
-    request_id: str,
-    now: datetime,
-    who: Identity,
-    role: Role | None,
-    mode: Mode,
-    event: AuditEvent | None,
-    required: Role | None,
-) -> AuditEvent:
-    """The line of a refusal by role: the event that was refused, or one of its own."""
-    name = role.name if role else None
-    needed = required.name if required else None
-    if event is None:
-        refused = refused_event(
-            connection,
-            request_id=request_id,
-            status=None if isinstance(connection, WebSocket) else HTTPStatus.FORBIDDEN,
-            time=now,
-            identity=who,
-            required=needed,
-            role=name,
-        )
-    else:
-        refused = replace(
-            event,
-            event_type=EventType.REFUSED,
-            http_status=HTTPStatus.FORBIDDEN,
-            # It did not run: an outcome of "unknown" would say that nobody knows.
-            outcome=None,
-            role=name,
-            required_role=needed,
-            allowed=False,
-        )
-    return replace(refused, mode=mode)
 
 
 def refuse_by_role(
@@ -112,15 +76,18 @@ def refuse_by_role(
     """403, with a line for each event that was refused, and for a request with none (a read, with no role) one of its own."""
     for refusal in verdict.refusals:
         audit.emit(
-            _by_role(
+            refusal_event(
                 request,
-                request_id,
-                now,
-                who,
-                role,
-                mode,
-                refusal.event,
-                refusal.required,
+                event_type=EventType.REFUSED,
+                request_id=request_id,
+                status=HTTPStatus.FORBIDDEN,
+                time=now,
+                mode=mode,
+                identity=who,
+                role=role,
+                required_role=refusal.required,
+                allowed=False,
+                of=refusal.event,
             )
         )
     return PlainTextResponse("Forbidden", status_code=HTTPStatus.FORBIDDEN)
@@ -131,14 +98,15 @@ def refuse_websocket_by_role(
 ) -> None:
     """The line of a WebSocket that is not let in because the user has no role; reading needs the lowest."""
     audit.emit(
-        _by_role(
+        refusal_event(
             websocket,
-            uuid.uuid4().hex,
-            datetime.now(UTC),
-            who,
-            None,
-            mode,
-            None,
-            Role.VIEWER,
+            event_type=EventType.REFUSED,
+            request_id=uuid.uuid4().hex,
+            status=None,
+            time=datetime.now(UTC),
+            mode=mode,
+            identity=who,
+            required_role=Role.VIEWER,
+            allowed=False,
         )
     )
