@@ -7,7 +7,8 @@ import uvicorn
 from dagster_access_gate.audit import StdoutAuditLog
 from dagster_access_gate.authn import build_authenticator
 from dagster_access_gate.proxy import create_app
-from dagster_access_gate.settings import Settings, SettingsError
+from dagster_access_gate.settings import Settings
+from dagster_access_gate.settings_error import SettingsError
 
 KEYS_CONNECT_TIMEOUT_SECONDS = 5.0
 KEYS_TIMEOUT_SECONDS = 10.0

@@ -14,12 +14,12 @@ from dagster_access_gate.identity import (
     UrlKeys,
     load_key_file,
 )
-from dagster_access_gate.settings import (
+from dagster_access_gate.jwt_settings import (
     JWT_JWKS_URL_VARIABLE,
     JWT_KEY_FILE_VARIABLE,
     JwtSettings,
-    SettingsError,
 )
+from dagster_access_gate.settings_error import SettingsError
 
 BEARER: Final = re.compile(r"^bearer(\s+|$)", re.IGNORECASE)
 
