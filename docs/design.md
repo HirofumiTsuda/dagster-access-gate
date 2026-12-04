@@ -1,7 +1,9 @@
 # Design: dagster-access-gate
 
-Status: draft, 2026-12-01. Nothing here is implemented; the code in `src/` is a sketch that has not been run
-and that was written for enforcement first, so it will change.
+Status: 2026-12-04. The audit path is built and was tried against a real `dagster-webserver` 1.13.31: reading a
+request, naming the mutations, the record, the answer of a mutation, and the identity from a JWT. `enforce`, the
+`alb` source, the image and the examples are **not** built. Where a section says "built", it was tried; the rest
+is the design that the stories follow.
 Items marked **open** are not decided. Items marked **unverified** are what is believed but was not tried.
 
 ## What it is

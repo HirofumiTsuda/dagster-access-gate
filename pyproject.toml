@@ -1,7 +1,7 @@
 [project]
 name = "dagster-access-gate"
 version = "0.1.0"
-description = "Access control (RBAC by GraphQL mutation) and an audit log, as a sidecar in front of the Dagster OSS webserver"
+description = "An audit log of who ran what for the Dagster OSS webserver, as a sidecar (the user comes from a JWT, the log is JSON lines)"
 readme = "README.md"
 authors = [
     { name = "Hirofumi Tsuda" }
