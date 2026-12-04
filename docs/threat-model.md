@@ -27,12 +27,12 @@ name a user: a name in the record comes from a token that was verified.
 
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
-| T1 | A forged or altered identity token | another person's name in the record | signature check; `alg` from an allow list (`none` and HS* refused); `iss`, `aud`, `exp` (small leeway) | unit, one token per fault | design |
+| T1 | A forged or altered identity token | another person's name in the record | signature check; `alg` from an allow list (`none` and HS* refused); `iss`, `aud`, `exp` (small leeway) | unit, one token per fault; through a real webserver | design (built 2026-12-03) |
 | T2 | `alb`: a token of another load balancer or environment | the same | `signer` must be the configured ARN | unit | design |
 | T3 | `alb`: the `kid` of the header builds the URL of the public key | a crafted `kid` can steer the request | `kid` must match the UUID shape; the host is fixed to the region's endpoint; no redirect | unit: `../`, `@`, long, empty | open |
 | T4 | Unknown `kid` on every request | load on the key endpoint | cache by `kid`, rate-limited refresh, negative cache | unit | design |
-| T5 | No identity | an action that cannot be attributed | 401, always (no option); only `/health` is open; the refusal is recorded | unit | design (decided) |
-| T6 | A token or a WebSocket outlives its time | actions after the end of a session | `exp` checked on every HTTP request; a longest life for a WebSocket | integration | open |
+| T5 | No identity | an action that cannot be attributed | 401, always (no option); only `/health` is open; the refusal is recorded without a name; nothing of the request is read or passed on | unit; through a real webserver | design (built 2026-12-03) |
+| T6 | A token or a WebSocket outlives its time | actions after the end of a session | `exp` checked on every HTTP request (built 2026-12-03); a longest life for a WebSocket | integration | open (the WebSocket) |
 
 ### How a request is read
 

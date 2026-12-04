@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 import pytest
 from audit_helpers import KILL, ListAuditLog
+from authn_helpers import ALLOW_ALL
 from fake_upstream import serve, unused_url
 from starlette.applications import Starlette
 
@@ -35,7 +36,9 @@ async def test_a_mutation_through_the_gate_is_passed_on_unchanged_and_recorded(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post("/graphql", content=MUTATION, headers=JSON)
 
     assert (response.status_code, response.json()) == (200, {"data": {"ok": True}})
@@ -51,7 +54,9 @@ async def test_a_read_only_query_is_passed_on_and_not_recorded(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post(
             "/graphql", content=json.dumps({"query": "{ version }"}), headers=JSON
         )
@@ -62,7 +67,9 @@ async def test_a_read_only_query_is_passed_on_and_not_recorded(
 
 async def test_a_mutation_is_recorded_even_when_the_upstream_is_down() -> None:
     audit = ListAuditLog()
-    async with gate(create_app(unused_url(), audit=audit)) as client:
+    async with gate(
+        create_app(unused_url(), audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post("/graphql", content=MUTATION, headers=JSON)
 
     assert response.status_code == 502
@@ -74,7 +81,9 @@ async def test_the_status_of_the_upstream_is_the_one_recorded(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         await client.post(
             "/report_asset_materialization/a/b", content="{}", headers=JSON
         )
@@ -88,7 +97,9 @@ async def test_reading_the_request_leaves_its_body_intact_for_the_upstream(
 ) -> None:
     audit = ListAuditLog()
     body = json.dumps({"query": f"mutation {{ {KILL} }}", "variables": {"x": "あ"}})
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         response = await client.post("/echo/graphql", content=body, headers=JSON)
 
     assert bytes.fromhex(response.json()["body_hex"]) == body.encode()
@@ -98,7 +109,7 @@ async def test_a_target_that_is_not_ascii_is_refused_and_recorded(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    app = create_app(upstream_url, audit=audit)
+    app = create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
     scope = {
         "type": "http",
         "method": "GET",
@@ -135,7 +146,9 @@ async def test_a_failure_while_reading_does_not_stop_the_request(
     monkeypatch.setattr(events_module, "analyze", boom)
     audit = ListAuditLog()
     with caplog.at_level(logging.ERROR):
-        async with gate(create_app(upstream_url, audit=audit)) as client:
+        async with gate(
+            create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+        ) as client:
             response = await client.post("/graphql", content=MUTATION, headers=JSON)
 
     assert response.status_code == 200, "audit-only passes the request on"
@@ -146,7 +159,9 @@ async def test_a_failure_while_reading_does_not_stop_the_request(
 
 async def test_every_request_gets_its_own_request_id(upstream_url: str) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         await client.post("/graphql", content=MUTATION, headers=JSON)
         await client.post("/graphql", content=MUTATION, headers=JSON)
 
@@ -211,7 +226,9 @@ async def test_a_launch_through_the_gate_records_its_run_config(
     upstream_url: str,
 ) -> None:
     audit = ListAuditLog()
-    async with gate(create_app(upstream_url, audit=audit)) as client:
+    async with gate(
+        create_app(upstream_url, audit=audit, authenticator=ALLOW_ALL)
+    ) as client:
         await client.post("/graphql", content=LAUNCH, headers=JSON)
 
     [e] = audit.events
@@ -223,7 +240,9 @@ async def test_a_launch_through_the_gate_leaves_the_run_config_out_when_told_to(
 ) -> None:
     audit = ListAuditLog()
     async with gate(
-        create_app(upstream_url, audit=audit, record_run_config=False)
+        create_app(
+            upstream_url, audit=audit, record_run_config=False, authenticator=ALLOW_ALL
+        )
     ) as client:
         response = await client.post("/graphql", content=LAUNCH, headers=JSON)
 
