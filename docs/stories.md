@@ -10,7 +10,8 @@ which is a 401). Identity from `jwt` and `alb`. See the end for what is left out
 
 S0 → S1 → S2 → S3 → S5 → S6 → S7 → S8 → S9; S4 is taken after S3 (or before it: it is the form that the first
 user needs); S10 can be taken at any time after S2. **S11 is low priority**: taken when there is time after S2,
-and dropped if it turns out not to be needed.
+and dropped if it turns out not to be needed. **S12 (refusing by role) is the second motivation of the project**
+(the first is the audit log): it needs S1, S2 and S3, which are built, and is taken next.
 
 ## S0. Try, by hand, what the design does not yet know
 
@@ -209,6 +210,49 @@ is not JSON (T7, T8). The first version only records these (S1, S6). This story 
 
 Depends on: S1, S2 (to know that a request holds a mutation).
 
+## S12. Refuse by role (`enforce`)
+
+As an operator, I want a mutation to be refused when the role of the user is not enough, so that a person who
+should only look cannot launch, stop or delete.
+
+**The rules** (decided 2026-12-04; the first ones are the defaults that a reader would ask for):
+
+- A user has **a role or none**: VIEWER < LAUNCHER < EDITOR < ADMIN. It comes from the configuration: a map
+  from group (the claim `GROUPS_CLAIM` already reads) to role, optional entries for single users (by `sub` or
+  by email), and an optional default role for everybody who is identified. The highest role that applies wins.
+  **A user with no role is refused for everything** but `GET /health` (default deny).
+- **Reading needs VIEWER**: the pages of the UI, a read-only query, a subscription, a download.
+- **A mutation needs the role of the table** (`mutations.json`); one that is not in the table needs ADMIN. A REST
+  post that reports an asset event needs EDITOR, like `reportRunlessAssetEvents`.
+- **A request with several mutations is refused whole** if one of them is not allowed: nothing is passed on.
+- **A request that cannot be read is refused for every role** (`unreadable`), except a GraphiQL page view,
+  which is a page and needs VIEWER.
+- A refusal is a **403** (`Forbidden`, no reason in the answer), nothing is passed on, and the record has a
+  `refused` line for each mutation (or for the request, when it is not a mutation) with the `role` of the user and
+  the `required_role`. The lines of the mutations that are allowed carry the `role` too.
+- A WebSocket needs VIEWER when it is opened.
+
+**Tasks**
+
+- [ ] `D13` is decided first: the roles of `deleteRun` and of the backfill mutations, checked against the
+      documentation of Dagster+. The answer is written in `design.md` and in `mutations.json`.
+- [ ] Settings: `DAGSTER_ACCESS_GATE_MODE` (`audit-only`, the default, or `enforce`), `..._ROLES_GROUPS`
+      (`group=ROLE,...`), `..._ROLES_USERS` (`user=ROLE,...`), `..._DEFAULT_ROLE`. In `enforce` the gate
+      **refuses to start** if nobody can get a role (no group, no user, no default), if a role is not one of the
+      four, or if a group map is set and `GROUPS_CLAIM` is not.
+- [ ] **The bypass tests come first.** The corpus of S1 goes through the gate with a role one step below the one
+      that its mutation needs: whatever Dagster's own endpoint would execute as a mutation, the upstream is
+      **never called**. And for every mutation of the installed Dagster, a role below the table is refused and
+      the role of the table is passed on.
+- [ ] The cases above each have a test: no role, each of the four roles on reading, an unknown mutation, a REST
+      post, several mutations in a request (one denied), an unreadable request, a GraphiQL view, a WebSocket.
+- [ ] With a real Dagster: a VIEWER cannot launch, a LAUNCHER can, a LAUNCHER cannot reload a code location, an
+      ADMIN can.
+- [ ] The record: `role` and `required_role` on the lines, `refused` as an event type; the design is updated.
+- [ ] The README says how to turn it on and what each role may do (a table from `mutations.json`).
+
+Depends on: S1, S2, S3. Decide first: D13.
+
 ## Decisions to take
 
 The items that `design.md` and `threat-model.md` leave **open**, and what S0 added. Each is a question to
@@ -282,7 +326,7 @@ answer **before** the story named with it (the story says "Decide first"). The a
 
 - **L1.** The demo with Fluent Bit and ClickHouse (a second compose profile; the way from Fluent Bit to
   ClickHouse is not yet tried).
-- **L2.** `enforce` (refusing by role), the external role resolver.
+- **L2.** The external role resolver (the gate sends the identity to a URL and gets a role). Refusing by role is S12.
 - **L3.** Auditing the downloads, adding the user as a tag of the run, a Helm chart of its own, the written
   settings for each IdP (ALB, IAP, Entra ID, Cloudflare Access, Cognito).
 - Not goals: authentication of its own, actions outside the webserver, proving that a record was not changed.

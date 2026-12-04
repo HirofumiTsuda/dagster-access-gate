@@ -194,7 +194,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] How it ended, and the id of the run that a launch made
 - [x] The user from a JWT, and a request with no verified identity is refused
 - [ ] The user from an AWS ALB token
-- [ ] **Role-based access control**: refuse a mutation when the role of the user is not enough
+- [ ] **Role-based access control**: refuse a mutation when the role of the user is not enough ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34), next)
 - [ ] A Docker image, with examples for Docker Compose and Kubernetes
 - [ ] Limits and timeouts for large requests
 - [ ] Tests against each supported Dagster version, on a schedule
