@@ -10,7 +10,7 @@ in the same pod or task). It does not change or patch Dagster.
 |---|---|---|
 | **Audit log** | One JSON line for each mutation: who, what, on which job, run, schedule or asset, with what config, and how it ended, including the id of the run that a launch made. You can search it with DuckDB or Athena. | works |
 | **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; **not yet tried with a real login**; the AWS ALB format is next |
-| **Role-based access control** | Refuse a mutation when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules, only admins can reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | **planned, not built** |
+| **Role-based access control** | Refuse a mutation when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | **planned, not built** |
 
 **Status: early (0.1.0, not released).** The audit log and the login work, and were tried against a real
 `dagster-webserver` 1.13.31 with a mock identity provider. There is no Docker image yet. See
@@ -23,6 +23,7 @@ in the same pod or task). It does not change or patch Dagster.
 - [What a line says](#what-a-line-says)
 - [Run it](#run-it)
 - [Find who did what](#find-who-did-what)
+- [Roles (planned)](#roles-planned)
 - [What it covers, and what it does not](#what-it-covers-and-what-it-does-not)
 - [What is tried and what is not](#what-is-tried-and-what-is-not)
 - [Roadmap](#roadmap)
@@ -158,6 +159,26 @@ GROUP BY request_id, field;
 
 Because a run config is stored by Dagster itself, a run that was launched and later deleted is still
 joined to its launch by `run:<id>`, and its config is in the record.
+
+## Roles (planned)
+
+Role-based access control is not built yet, but the table of what each role may do is. The roles are those of
+Dagster+: VIEWER < LAUNCHER < EDITOR < ADMIN, and each includes the ones before it.
+
+| Role | May do |
+|---|---|
+| VIEWER | look: the pages, read-only queries, subscriptions |
+| LAUNCHER | launch, re-execute, terminate and delete runs (also several at a time), and cancel backfills |
+| EDITOR | also: start, stop and reset schedules and sensors, launch backfills, wipe assets, report asset events, add or delete dynamic partitions, concurrency limits, reload or shut down code locations and workspaces |
+| ADMIN | also: the components (a feature that is only in Dagster+) |
+
+**Dagster+ is the authority.** The roles come from the page [User roles and permissions](https://docs.dagster.io/deployment/dagster-plus/authentication-and-access-control/rbac/user-roles-permissions) of Dagster+ and
+from the changelog of Dagster (1.8.9), applied to the permission that the code of Dagster asks for in each mutation
+(`dagster._core.workspace.permissions`). Where Dagster+ says nothing (launching a backfill, the dry runs,
+concurrency limits, reporting asset events), the role is the most restrictive that fits, and it is marked **not verified**.
+[dagster-authkit](https://github.com/maltzsama/dagster-authkit/blob/134f32959b1b5ed7dc8cf2fa82ac520ed9c55953/dagster_authkit/auth/backends/base.py) is only a second opinion.
+The table is [`mutations.json`](src/dagster_access_gate/mutations.json), and the reasons are in
+[`docs/design.md`](docs/design.md) ("Categories, and roles").
 
 ## What it covers, and what it does not
 

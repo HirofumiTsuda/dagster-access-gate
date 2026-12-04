@@ -442,11 +442,34 @@ role, optional per-user entries, a default that is **deny**; the highest role of
 - A mutation that is not in the table is category `other` and needs **ADMIN**.
 - The table is the **union** of the mutations of the Dagster versions that are supported. A name that
   the running Dagster does not have is harmless.
-- When it was not certain, the more restrictive role was written. **open:** check `deleteRun` and the
-  backfills against the documentation of Dagster+.
-- Dagster 1.13.31 has 41 mutations. The table of dagster-authkit lacks `deleteAppManagedComponent`,
-  `refreshComponentState`, `reportAssetCheckEvaluations`, `setAppManagedComponent` and `setNuxSeen`,
-  and has `launchBackfill`, which this Dagster no longer has.
+- **Where the roles come from (D13, decided 2026-12-04): Dagster+ is the authority.** In this order:
+  1. The page [User roles and permissions](https://docs.dagster.io/deployment/dagster-plus/authentication-and-access-control/rbac/user-roles-permissions) of Dagster+, read on 2026-12-04 (it shows "Latest (1.13.31)" and no
+     date). "Launch, re-execute, terminate, and delete runs of jobs": Launcher and up. "Start and stop" schedules (and a
+     second row, linked to sensors), "Wipe assets", "Add dynamic partitions", "Reload code locations and workspaces":
+     Editor and up. The page prints one more row, "Launch and cancel schedules" (Launcher and up), whose meaning is not
+     clear; it is not used.
+  2. The changelog of Dagster, 1.8.9, under "Dagster Plus": a bug was fixed in which "users with Launcher permissions for a
+     particular code location were not able to cancel backfills". So a Launcher cancels backfills.
+  3. **Which permission a mutation asks for is in the code of Dagster itself**: `Permissions` in
+     `dagster._core.workspace.permissions` (21 of them) and the `assert_permission_*` calls of the mutations. The roles of
+     Dagster+ are sets of these permissions, so a role of the page applies to every mutation that asks for that
+     permission. That gives, for example: `shutdownRepositoryLocation` asks for `RELOAD_REPOSITORY_LOCATION`, so it is
+     EDITOR like a reload; `launchMultipleRuns` calls `launchRun` for each run, so it is LAUNCHER; `resetSchedule` asks for
+     `START_SCHEDULE` and `STOP_RUNNING_SCHEDULE`, so EDITOR; `deleteRun` and `deletePipelineRun` ask for
+     `DELETE_PIPELINE_RUN`, so LAUNCHER. `logTelemetry` and `setNuxSeen` ask for nothing: any user who has a role.
+  4. **Where Dagster+ says nothing**, the role is the most restrictive that fits, and it is **not verified**: the
+     permissions `LAUNCH_PARTITION_BACKFILL` (so launching, resuming and re-executing a backfill), `SCHEDULE_DRY_RUN`,
+     `SENSOR_DRY_RUN`, `UPDATE_SENSOR_CURSOR`, `REPORT_RUNLESS_ASSET_EVENTS` (and `reportAssetCheckEvaluations`),
+     `TOGGLE_AUTO_MATERIALIZE` and `EDIT_CONCURRENCY_LIMIT` are EDITOR, and the two for the components (a feature that is
+     only in Dagster+) are ADMIN. It is odd that a Launcher may cancel a backfill and not launch one; the page is silent
+     and the changelog says only the first. To be checked against a real Dagster+ if there is a way.
+  5. [dagster-authkit](https://github.com/maltzsama/dagster-authkit/blob/134f32959b1b5ed7dc8cf2fa82ac520ed9c55953/dagster_authkit/auth/backends/base.py) is **only a second opinion**; where it differs, Dagster+ wins. It differs on: reloading a
+     code location (Admin there), shutting one down (Admin), `launchMultipleRuns` (Editor), and cancelling a backfill (Editor);
+     it has no `reportAssetCheckEvaluations`, `setNuxSeen` or the components.
+  - Two tests keep the table honest: `EXPECTED_ROLES` lists the role of every mutation, written out; and a second test
+    reads, from the installed Dagster, the permissions that each mutation asks for, takes the highest role of them from
+    `PERMISSION_ROLES`, and compares. A permission that Dagster adds and that `PERMISSION_ROLES` does not list fails a
+    test, so that a person decides its role and looks in the page again.
 - **Version drift** is absorbed in three places: the table (a union, an unknown one still recorded), a CI
   test that fails when the installed Dagster has a mutation that the table does not know (run on the newest
   and on the oldest supported Dagster, on a schedule), and an integration test of the behaviour of a real
