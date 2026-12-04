@@ -74,6 +74,7 @@ class EventType(StrEnum):
     REST_POST = "rest_post"
     UNAUTHENTICATED = "unauthenticated"
     UNREADABLE = "unreadable"
+    REFUSED = "refused"
     OVERFLOW = "overflow"
 
 
@@ -94,6 +95,11 @@ class AuditEvent:
     time: datetime
     request_id: str
     mode: Mode = Mode.AUDIT_ONLY
+    # The role of the user (its name), what the event needed, and whether that was enough. In
+    # audit-only they say what enforce would have done; all three are None when no role is configured.
+    role: str | None = None
+    required_role: str | None = None
+    allowed: bool | None = None
     sub: str | None = None
     email: str | None = None
     peer_ip: str | None = None
@@ -202,6 +208,9 @@ class AuditEvent:
             "time": _format_time(self.time),
             "request_id": values["request_id"],
             "mode": self.mode.value,
+            "role": self.role,
+            "required_role": self.required_role,
+            "allowed": self.allowed,
             "sub": values["sub"],
             "email": values["email"],
             "peer_ip": values["peer_ip"],

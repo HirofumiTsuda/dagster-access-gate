@@ -234,6 +234,32 @@ def unreadable_event(
     return _named(event, identity) if identity else event
 
 
+def refused_event(
+    connection: HTTPConnection,
+    *,
+    request_id: str,
+    status: int | None,
+    time: datetime,
+    identity: Identity,
+    required: str | None,
+    role: str | None,
+) -> AuditEvent:
+    """A refusal by role of a request that has no event of its own (a read, a page, a WebSocket)."""
+    return _named(
+        _event(
+            connection,
+            request_id,
+            status,
+            time,
+            EventType.REFUSED,
+            role=role,
+            required_role=required,
+            allowed=False,
+        ),
+        identity,
+    )
+
+
 def unauthenticated_event(
     connection: HTTPConnection,
     *,

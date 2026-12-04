@@ -4,6 +4,7 @@ import pytest
 from mock_idp import MockIdp
 
 from dagster_access_gate import server
+from dagster_access_gate.mutations import Role
 
 PREFIX = "DAGSTER_ACCESS_GATE_JWT_"
 
@@ -138,3 +139,24 @@ def test_the_settings_of_the_run_config_reach_the_app_and_the_log(
     assert seen["record_run_config"] is False
     assert seen["max_response"] == 4321
     assert seen["audit"].max_run_config == 1234  # type: ignore[attr-defined]
+
+
+def test_the_mode_and_the_roles_of_the_settings_reach_the_app(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Without this, enforce would be set and nothing would ever be refused.
+    given: dict[str, object] = {}
+    monkeypatch.setattr(
+        server,
+        "create_app",
+        lambda *args, **kwargs: given.update(kwargs) or object(),
+    )
+    seen = started(monkeypatch, tmp_path)
+    monkeypatch.setenv("DAGSTER_ACCESS_GATE_MODE", "enforce")
+    monkeypatch.setenv("DAGSTER_ACCESS_GATE_ROLES_USERS", "u-1=ADMIN")
+
+    server.main()
+
+    assert str(given["mode"]) == "enforce"
+    assert given["roles"].users == {"u-1": Role.ADMIN}  # type: ignore[attr-defined]
+    assert "app" not in seen

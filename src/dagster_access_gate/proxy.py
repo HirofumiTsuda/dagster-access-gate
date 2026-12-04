@@ -12,7 +12,7 @@ import httpx
 import websockets
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -25,12 +25,16 @@ from dagster_access_gate.events import (
     ResponseReason,
     complete_events,
     plan_events,
+    refused_event,
     unauthenticated_event,
     unreadable_event,
 )
 from dagster_access_gate.identity import Identity, Rejected, Rejection
+from dagster_access_gate.mutations import Role
 from dagster_access_gate.proxy_limits import MAX_RESPONSE
 from dagster_access_gate.reading import Reason
+from dagster_access_gate.record import AuditEvent, EventType, Mode
+from dagster_access_gate.roles import RoleMap, judge, stamp
 from dagster_access_gate.target import is_ascii_target, raw_path
 
 logger = logging.getLogger(__name__)
@@ -81,10 +85,16 @@ def create_app(
     max_response: int = MAX_RESPONSE,
     *,
     authenticator: Authenticator,
+    mode: Mode = Mode.AUDIT_ONLY,
+    roles: RoleMap | None = None,
 ) -> Starlette:
     client = client or build_client(upstream)
     audit = audit or StdoutAuditLog()
     websocket_upstream = "ws" + upstream.removeprefix("http")
+    roles = roles or RoleMap()
+    enforcing = mode is Mode.ENFORCE
+    # With no role configured, audit-only has nothing to say about roles.
+    configured = roles.can_give_a_role()
 
     async def health(request: Request) -> Response:
         return PlainTextResponse("ok")
@@ -96,8 +106,33 @@ def create_app(
         if isinstance(who, Rejected):
             # Nothing of the request is read, and nothing is sent on: an action that
             # cannot be put on a person is what the audit exists to prevent.
-            return _refuse(audit, request, request_id, now, who.reason)
+            return _refuse(audit, request, request_id, now, who.reason, mode)
+        role = roles.role_of(who)
         plan = await _plan(request, request_id, now, record_run_config, who)
+        if enforcing:
+            verdict = judge(plan, role)
+            if not verdict.allowed:
+                # Nothing is sent on. A line for each event that was refused, and for a
+                # request with none (a read, with no role) one of its own.
+                for refusal in verdict.refusals:
+                    audit.emit(
+                        _refused(
+                            request,
+                            request_id,
+                            now,
+                            who,
+                            role,
+                            mode,
+                            refusal.event,
+                            refusal.required,
+                        )
+                    )
+                return PlainTextResponse("Forbidden", status_code=HTTPStatus.FORBIDDEN)
+        plan = Plan(
+            [stamp(e, role, mode, configured=configured) for e in plan.events],
+            plan.fields,
+            plan.read_response,
+        )
         # The answer is read only when it holds something for the events (a mutation,
         # a REST post); the rest of what passes is streamed as it comes.
         response, seen = await _forward_http(
@@ -113,7 +148,22 @@ def create_app(
         # The identity is checked when the connection is opened.
         who = await authenticator.identify(websocket.headers)
         if isinstance(who, Rejected):
-            _refuse_websocket(audit, websocket, who.reason)
+            _refuse_websocket(audit, websocket, who.reason, mode)
+            await websocket.close(code=WEBSOCKET_POLICY_CODE)
+            return
+        if enforcing and not judge(Plan([], [], False), roles.role_of(who)).allowed:
+            audit.emit(
+                _refused(
+                    websocket,
+                    uuid.uuid4().hex,
+                    datetime.now(UTC),
+                    who,
+                    None,
+                    mode,
+                    None,
+                    Role.VIEWER,
+                )
+            )
             await websocket.close(code=WEBSOCKET_POLICY_CODE)
             return
         await _forward_websocket(websocket_upstream, websocket)
@@ -165,14 +215,18 @@ def _refuse(
     request_id: str,
     now: datetime,
     reason: Rejection,
+    mode: Mode,
 ) -> Response:
     # 503 when the keys cannot be had: the operator should see a problem of the gate,
     # not a login that fails. The answer never says why; the record does.
     unavailable = reason is Rejection.KEYS_UNAVAILABLE
     status = HTTPStatus.SERVICE_UNAVAILABLE if unavailable else HTTPStatus.UNAUTHORIZED
     audit.emit(
-        unauthenticated_event(
-            request, request_id=request_id, status=status, time=now, reason=reason
+        replace(
+            unauthenticated_event(
+                request, request_id=request_id, status=status, time=now, reason=reason
+            ),
+            mode=mode,
         )
     )
     if unavailable:
@@ -182,16 +236,58 @@ def _refuse(
     )
 
 
-def _refuse_websocket(audit: AuditLog, websocket: WebSocket, reason: Rejection) -> None:
+def _refuse_websocket(
+    audit: AuditLog, websocket: WebSocket, reason: Rejection, mode: Mode
+) -> None:
     audit.emit(
-        unauthenticated_event(
-            websocket,
-            request_id=uuid.uuid4().hex,
-            status=None,
-            time=datetime.now(UTC),
-            reason=reason,
+        replace(
+            unauthenticated_event(
+                websocket,
+                request_id=uuid.uuid4().hex,
+                status=None,
+                time=datetime.now(UTC),
+                reason=reason,
+            ),
+            mode=mode,
         )
     )
+
+
+def _refused(
+    connection: HTTPConnection,
+    request_id: str,
+    now: datetime,
+    who: Identity,
+    role: Role | None,
+    mode: Mode,
+    event: AuditEvent | None,
+    required: Role | None,
+) -> AuditEvent:
+    """The line of a refusal by role: the event that was refused, or one of its own."""
+    name = role.name if role else None
+    needed = required.name if required else None
+    if event is None:
+        refused = refused_event(
+            connection,
+            request_id=request_id,
+            status=None if isinstance(connection, WebSocket) else HTTPStatus.FORBIDDEN,
+            time=now,
+            identity=who,
+            required=needed,
+            role=name,
+        )
+    else:
+        refused = replace(
+            event,
+            event_type=EventType.REFUSED,
+            http_status=HTTPStatus.FORBIDDEN,
+            # It did not run: an outcome of "unknown" would say that nobody knows.
+            outcome=None,
+            role=name,
+            required_role=needed,
+            allowed=False,
+        )
+    return replace(refused, mode=mode)
 
 
 async def _plan(
