@@ -1,14 +1,19 @@
 # dagster-access-gate
 
-An audit log of **who ran what** for the Dagster OSS webserver, as a sidecar.
+**Know who did what in Dagster OSS, and (next) decide who may do what.**
 
-Dagster OSS has no login and no record of who did what. This gate sits in front of
-`dagster-webserver`, checks who each request is from, passes it on, and writes one JSON line for each
-mutation: who launched which run, who stopped it, who turned a schedule on, with what config, and how it ended.
+Dagster OSS has no login and no record of who launched a run, who stopped it, or who turned a schedule on.
+`dagster-access-gate` is a small proxy that you put in front of `dagster-webserver`, as a sidecar (next to it,
+in the same pod or task). It does not change or patch Dagster.
 
-**Status: early (0.1.0, not released).** The audit path works and was tried against a real
-`dagster-webserver` 1.13.31, with a mock identity provider. There is no Docker image yet, no role-based
-access control (it records, it does not refuse by role), and no setting for AWS ALB tokens yet. See
+| | What you get | State |
+|---|---|---|
+| **Audit log** | One JSON line for each mutation: who, what, on which job, run, schedule or asset, with what config, and how it ended, including the id of the run that a launch made. You can search it with DuckDB or Athena. | works |
+| **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; **not yet tried with a real login**; the AWS ALB format is next |
+| **Role-based access control** | Refuse a mutation when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules, only admins can reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | **planned, not built** |
+
+**Status: early (0.1.0, not released).** The audit log and the login work, and were tried against a real
+`dagster-webserver` 1.13.31 with a mock identity provider. There is no Docker image yet. See
 [What is tried and what is not](#what-is-tried-and-what-is-not).
 
 ## How it works
@@ -131,7 +136,7 @@ joined to its launch by `run:<id>`, and its config is in the record.
   can read them and how long they are kept.
 - **The gate is in the path:** when it is down, the UI is down.
 - **A WebSocket** is checked when it is opened, not again while it lives.
-- **No role-based access control yet.** The mode is audit only: it records, it does not refuse by role.
+- **No role-based access control yet.** It records, it does not refuse by role (see the table at the top).
 
 The reasoning, the threats and the open questions are in [`docs/threat-model.md`](docs/threat-model.md)
 and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/stories.md).
