@@ -1,0 +1,160 @@
+# dagster-access-gate
+
+An audit log of **who ran what** for the Dagster OSS webserver, as a sidecar.
+
+Dagster OSS has no login and no record of who did what. This gate sits in front of
+`dagster-webserver`, checks who each request is from, passes it on, and writes one JSON line for each
+mutation: who launched which run, who stopped it, who turned a schedule on, with what config, and how it ended.
+
+**Status: early (0.1.0, not released).** The audit path works and was tried against a real
+`dagster-webserver` 1.13.31, with a mock identity provider. There is no Docker image yet, no role-based
+access control (it records, it does not refuse by role), and no setting for AWS ALB tokens yet. See
+[What is tried and what is not](#what-is-tried-and-what-is-not).
+
+## How it works
+
+```
+browser -> [login: ALB, IAP, oauth2-proxy ...] -> [dagster-access-gate :8080] -> [dagster-webserver 127.0.0.1:3000]
+                  puts a JWT in a header                      |
+                                                              +-> JSON lines on stdout -> your collector -> your store
+```
+
+- The login in front of the gate (not the gate) signs in the user and sends a **JWT**. The gate checks its
+  signature with the public keys of that login, and takes the user from it. It has no users, no passwords, and no sessions.
+- A request with no verified identity gets **401**. `GET /health` is the one path that is open.
+- The request is passed on to the webserver unchanged, except that the header with the token is not passed on.
+- The gate reads each GraphQL request the way Dagster reads it, names the mutations in it (behind an alias or a
+  fragment too), and writes a line after the answer is known. It reads the answer to find the id of the run that a launch made.
+- A read-only query and a page of the UI leave no line.
+
+## What a line says
+
+One line is one JSON object on one line of stdout, for each mutation. A launch looks like this:
+
+```json
+{"schema_version":1,"event_type":"mutation","time":"2026-12-04T00:08:55.664Z","request_id":"188285ea9d164d85a8497a6f2ff40ddb","mode":"audit-only","sub":"u-alice","email":"alice@example.com","peer_ip":"127.0.0.1","forwarded_for":null,"method":"POST","path":"/graphql","http_status":200,"index":0,"operation":"launchRun","alias":null,"operation_name":null,"category":"launch","outcome":"success","result_type":"LaunchRunSuccess","error_message":null,"targets":["job:demo/__repository__/demo_job","run:fbf28b0c-b62a-4079-8cae-11a8cac53075"],"detail":null,"run_config":"{\"ops\":{\"hello\":{\"config\":{\"n\":7}}}}","truncated":[],"reason":null}
+```
+
+- `sub`, `email`: the verified user. `operation`, `alias`, `category`: what was done.
+- `targets`: what it acted on, as `kind:name` (`run:`, `job:`, `schedule:`, `sensor:`, `asset:`, `backfill:` ...).
+  For a launch it includes the id of the run that was made. `detail` holds a short change such as `paused=true`.
+- `outcome` (`success`, `error`, `unknown`), `result_type`, `error_message`: how it ended.
+- `run_config`: the run config of a launch (it can be turned off).
+- One mutation is one line, so a request with two mutations writes two lines with the same `request_id`.
+- A refused request is a line with `event_type` `unauthenticated` and a `reason`, and **no name**.
+- A value that is too long for a line is cut, named in `truncated`, and **written whole in extra lines**
+  (`event_type` `overflow`, in chunks), so nothing is lost. A line is never longer than about 12 KB.
+
+The fields and the rules are in [`docs/design.md`](docs/design.md) ("What a line says").
+
+## Run it
+
+It needs Python 3.13 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/HirofumiTsuda/dagster-access-gate.git && cd dagster-access-gate
+uv sync
+
+export DAGSTER_ACCESS_GATE_UPSTREAM=http://127.0.0.1:3000          # the webserver
+export DAGSTER_ACCESS_GATE_JWT_KEY_FILE=/etc/gate/idp-public.pem   # or ..._JWKS_URL=https://idp.example.com/keys
+export DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://idp.example.com
+export DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster
+
+uv run dagster-access-gate     # listens on 0.0.0.0:8080; the audit lines go to stdout
+```
+
+The gate **does not start** without a way to tell who a request is: the keys, at least one issuer, and at
+least one audience. It also refuses an algorithm that is `none` or HMAC, a keys URL that is not https (the
+loopback excepted), and a key file that is missing, is not a key, or holds a private key.
+
+The webserver should listen on the loopback only (`dagster-webserver -h 127.0.0.1`), in the same pod or task,
+so that the gate is the only way to it.
+
+### Settings
+
+| Variable | Default | |
+|---|---|---|
+| `DAGSTER_ACCESS_GATE_UPSTREAM` | (required) | the origin of the webserver |
+| `DAGSTER_ACCESS_GATE_HOST`, `..._PORT` | `0.0.0.0`, `8080` | where the gate listens |
+| `DAGSTER_ACCESS_GATE_JWT_JWKS_URL` or `..._KEY_FILE` | (one is required) | the public keys: a JWKS URL, or a JWKS or PEM file |
+| `DAGSTER_ACCESS_GATE_JWT_ISSUERS`, `..._AUDIENCES` | (required) | accepted `iss` and `aud`, separated by commas; any of them will do |
+| `DAGSTER_ACCESS_GATE_JWT_HEADER` | `Authorization` | the header with the token (a `Bearer ` prefix is taken off) |
+| `DAGSTER_ACCESS_GATE_JWT_ALGORITHMS` | `ES256,RS256` | only ES/RS/PS algorithms are allowed |
+| `DAGSTER_ACCESS_GATE_JWT_LEEWAY` | `30` | seconds of clock difference that are accepted |
+| `DAGSTER_ACCESS_GATE_JWT_SUBJECT_CLAIM`, `..._EMAIL_CLAIM`, `..._GROUPS_CLAIM` | `sub`, `email`, (none) | the names of the claims |
+| `DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG` | `true` | record the run config of a launch |
+| `DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG` | `8192` | characters of it in the line (the rest goes to `overflow` lines) |
+| `DAGSTER_ACCESS_GATE_MAX_RESPONSE` | `1048576` | the most of an answer that is read to find the run id |
+
+## Find who did what
+
+The lines are flat JSON, so DuckDB or Athena can read them as they are. With DuckDB (`audit.jsonl` is the
+stdout of the gate, or what your collector wrote):
+
+```sql
+-- Who did anything to a run, and how did it end?
+SELECT time, email, operation, outcome
+FROM read_json_auto('audit.jsonl', format = 'newline_delimited')
+WHERE event_type = 'mutation' AND list_contains(targets, 'run:fbf28b0c-b62a-4079-8cae-11a8cac53075')
+ORDER BY time;
+
+-- Who started which job?
+SELECT time, email, [t for t in targets if starts_with(t, 'job:')] AS job, outcome
+FROM read_json_auto('audit.jsonl', format = 'newline_delimited')
+WHERE event_type = 'mutation' AND category = 'launch'
+ORDER BY time;
+
+-- What was refused, and why?
+SELECT reason, count(*) AS requests
+FROM read_json_auto('audit.jsonl', format = 'newline_delimited')
+WHERE event_type = 'unauthenticated'
+GROUP BY reason ORDER BY requests DESC;
+
+-- The whole value that a line had to cut (a run config, for example), from its overflow lines
+SELECT request_id, field, string_agg(chunk, '' ORDER BY part) AS json_text
+FROM read_json_auto('audit.jsonl', format = 'newline_delimited')
+WHERE event_type = 'overflow' AND part > 0
+GROUP BY request_id, field;
+```
+
+Because a run config is stored by Dagster itself, a run that was launched and later deleted is still
+joined to its launch by `run:<id>`, and its config is in the record.
+
+## What it covers, and what it does not
+
+- **Covered:** every mutation, and the REST posts that report asset events, that go through the gate.
+- **Not covered:** what does not go through the webserver. The daemon (schedules and sensors that start
+  runs), the `dagster` CLI, and `kubectl exec` or `kubectl port-forward` to the webserver's port bypass the gate,
+  so they leave no line. Control who can do those with Kubernetes RBAC, and use the Kubernetes audit log.
+- **Secrets:** a run config and an error message are recorded whole, as Dagster itself stores and shows them.
+  Do not write a password in a run config (use Dagster's `EnvVar`). The lines hold email addresses: decide who
+  can read them and how long they are kept.
+- **The gate is in the path:** when it is down, the UI is down.
+- **A WebSocket** is checked when it is opened, not again while it lives.
+- **No role-based access control yet.** The mode is audit only: it records, it does not refuse by role.
+
+The reasoning, the threats and the open questions are in [`docs/threat-model.md`](docs/threat-model.md)
+and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/stories.md).
+
+## What is tried and what is not
+
+- **Tried:** against `dagster-webserver` 1.13.31 with a small job: launching a run through the gate puts the
+  run id in the line, the same id that the client got; a refused request is a line with no name; stdout holds
+  only JSON lines. The tests (about 960) include hostile input, and most rules were checked by breaking them
+  on purpose and seeing a test fail.
+- **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions;
+  a heavy load; an image; the Helm chart of Dagster.
+- **Not built yet:** the `alb` source for AWS ALB tokens, the image and its examples, limits and timeouts
+  for large requests, and role-based access control.
+
+## Develop
+
+```bash
+uv sync --group dagster --group dev     # the tests run Dagster's own request reader, so they need the dagster group
+uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy src tests
+```
+
+## License
+
+MIT
