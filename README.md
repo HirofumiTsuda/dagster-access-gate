@@ -23,6 +23,7 @@ in the same pod or task). It does not change or patch Dagster.
 - [What a line says](#what-a-line-says)
 - [Run it](#run-it)
 - [Find who did what](#find-who-did-what)
+- [With Amazon Cognito](#with-amazon-cognito)
 - [Roles](#roles)
 - [What it covers, and what it does not](#what-it-covers-and-what-it-does-not)
 - [What is tried and what is not](#what-is-tried-and-what-is-not)
@@ -156,6 +157,26 @@ so that the gate is the only way to it.
 | `DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG` | `true` | record the run config of a launch |
 | `DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG` | `8192` | characters of it in the line (the rest goes to `overflow` lines) |
 | `DAGSTER_ACCESS_GATE_MAX_RESPONSE` | `1048576` | the most of an answer that is read to find the run id |
+
+### With Amazon Cognito
+
+Use the **ID token** of a user pool with the `jwt` source. Something in front of the gate has to send it in a header
+(a browser sends no token); a login proxy such as oauth2-proxy can be set to, which has not been tried here. Cognito on an ALB (`authenticate-cognito`) needs the `alb`
+source, which is not built yet.
+
+```bash
+export DAGSTER_ACCESS_GATE_JWT_JWKS_URL=https://cognito-idp.<region>.amazonaws.com/<user-pool-id>/.well-known/jwks.json
+export DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://cognito-idp.<region>.amazonaws.com/<user-pool-id>
+export DAGSTER_ACCESS_GATE_JWT_AUDIENCES=<the id of the app client>
+export DAGSTER_ACCESS_GATE_JWT_ALGORITHMS=RS256
+export DAGSTER_ACCESS_GATE_JWT_GROUPS_CLAIM=cognito:groups
+export DAGSTER_ACCESS_GATE_ROLES_GROUPS="viewers=VIEWER,launchers=LAUNCHER,admins=ADMIN"   # your Cognito groups
+```
+
+The **access token is refused**: it names the app in `client_id` and has no `aud`, which the gate requires. A user in no
+group is identified and has no role. **Tried with** moto and with AWS Emulator (a mock and a local emulator of Cognito), not
+with a real user pool yet; the addresses above are from the AWS documentation, not from a run (tracked in
+[#53](https://github.com/HirofumiTsuda/dagster-access-gate/issues/53)).
 
 ## Find who did what
 
