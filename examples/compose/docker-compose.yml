@@ -1,0 +1,59 @@
+# The gate in front of a Dagster webserver, the way it runs in a pod: two containers that share one
+# network namespace. The webserver listens on 127.0.0.1 there, so nothing but the gate can reach it.
+#
+#   docker compose up --build --wait
+#   curl -H "Authorization: Bearer $(curl -s localhost:9000/token/launcher)" ...   (see README.md)
+
+services:
+  # A mock identity provider, to have tokens to try. NOT for production: it gives a token to anybody.
+  idp:
+    build: ./idp
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - keys:/keys
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gate:
+    build:
+      context: ../..
+    image: dagster-access-gate:example
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      idp:
+        condition: service_healthy
+    volumes:
+      - keys:/keys:ro
+    environment:
+      DAGSTER_ACCESS_GATE_UPSTREAM: http://127.0.0.1:3000
+      DAGSTER_ACCESS_GATE_JWT_KEY_FILE: /keys/public.pem
+      DAGSTER_ACCESS_GATE_JWT_ISSUERS: https://idp.example.com
+      DAGSTER_ACCESS_GATE_JWT_AUDIENCES: dagster-access-gate
+      DAGSTER_ACCESS_GATE_JWT_GROUPS_CLAIM: groups
+      DAGSTER_ACCESS_GATE_ROLES_GROUPS: viewers=VIEWER,launchers=LAUNCHER,editors=EDITOR,admins=ADMIN
+      # Set audit-only to rehearse: nothing is refused, and each line says what enforce would do.
+      DAGSTER_ACCESS_GATE_MODE: ${GATE_MODE:-enforce}
+    # The only port that is published.
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  webserver:
+    build: ./webserver
+    # The network of the gate: 127.0.0.1 is shared, and the webserver has no port of its own.
+    network_mode: "service:gate"
+    depends_on:
+      - gate
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:3000/server_info')"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  keys:
