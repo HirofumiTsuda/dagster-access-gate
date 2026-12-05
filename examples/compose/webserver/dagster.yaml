@@ -1,0 +1,3 @@
+# Dagster sends usage statistics by default. An example has no reason to.
+telemetry:
+  enabled: false

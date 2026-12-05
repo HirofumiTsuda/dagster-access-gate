@@ -1,0 +1,13 @@
+[project]
+name = "compose-example-webserver"
+version = "0"
+description = "A Dagster webserver with one job, for the compose example (not a package)"
+requires-python = ">=3.13,<3.14"
+# The version that the gate was tried against.
+dependencies = [
+    "dagster==1.13.31",
+    "dagster-webserver==1.13.31",
+]
+
+[tool.uv]
+package = false
