@@ -513,7 +513,10 @@ role, optional per-user entries, a default that is **deny**; the highest role of
    it works, and it showed that `POST` with `text/plain` and `?query=…` is read from the URL, that the
    last of repeated `query` parameters and the last repeated JSON key win. Run on every supported
    Dagster. As a second alarm, the hash of the source of `graphql_http_endpoint` is kept per version, and
-   a change fails the build until someone has looked at it.
+   a change fails the build until someone has looked at it. **Built 2026-12-05:** `tests/test_dagster_endpoint.py` and
+   `tests/dagster_endpoint_hashes.json` (1.13.31 and 1.13.32 recorded, with an identical source), run by the workflow
+   `dagster-watch.yml` on the oldest supported and on the newest Dagster, every Monday and on request. A version with
+   no record fails the same way as a changed one.
 1. Unit: reading a request and a response (the cases above, with the odd shapes first; aliases; a result
    that is an error).
 2. The table is complete for the installed Dagster (a CI that runs on a schedule).

@@ -272,7 +272,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] An example for Docker Compose, with a real Dagster, run in CI ([`examples/compose`](examples/compose/README.md))
 - [ ] An example for Kubernetes (the Helm chart of Dagster), and a published image
 - [ ] Limits and timeouts for large requests
-- [ ] Tests against each supported Dagster version, on a schedule
+- [x] Tests on the oldest supported and on the newest Dagster, every week (`dagster-watch.yml`), with a hash of Dagster's request reader kept for each version
 
 ## Develop
 

@@ -1,0 +1,64 @@
+name: Dagster watch
+
+# The gate reads a request the way Dagster does and keeps a table of Dagster's mutations, so a new
+# Dagster can change what it has to do without a line of this repository changing. This runs the
+# whole suite on the oldest Dagster that pyproject.toml supports and on the newest one, every week,
+# so that a change is heard about by the maintainer before a user hits it.
+#
+# What can fail, and what it means:
+#  - the table of mutations does not know a mutation of the newest Dagster (tests/test_mutations_table.py)
+#  - graphql_http_endpoint is not the one recorded for that version (tests/test_dagster_endpoint.py):
+#    read the difference, run the corpus, and record the new hash in tests/dagster_endpoint_hashes.json
+#  - the corpus of requests is read differently by Dagster and by the gate
+#  - the newest Dagster cannot be installed beside the pinned graphql-core
+
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays, 03:17 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/dagster-watch.yml"
+      - "tests/dagster_endpoint_hashes.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dagster-watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dagster:
+    name: dagster (${{ matrix.which }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # one version failing must not hide the other
+      matrix:
+        which: [oldest, newest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - run: uv sync --locked --group dagster --group dev
+
+      # The oldest is the bound of pyproject.toml, not the version in uv.lock: the lock moves with
+      # Dependabot, and the oldest supported version must not move with it.
+      - name: Install the oldest supported Dagster
+        if: matrix.which == 'oldest'
+        run: |
+          oldest="$(python3 -c 'import re, tomllib; d = tomllib.load(open("pyproject.toml", "rb"))["dependency-groups"]["dagster"]; print(next(re.sub(r"^[^>=]*>=", "", x) for x in d if x.startswith("dagster>=")))')"
+          echo "oldest supported Dagster: $oldest"
+          uv pip install "dagster==$oldest" "dagster-graphql==$oldest" "dagster-webserver==$oldest"
+
+      # A conflict with graphql-core here fails the job, and that is the point (T10).
+      - name: Install the newest Dagster
+        if: matrix.which == 'newest'
+        run: uv pip install --upgrade dagster dagster-graphql dagster-webserver
+
+      - name: Say which versions are tested
+        run: uv run --no-sync python -c "from importlib.metadata import version as v; print('dagster', v('dagster'), '| graphql-core', v('graphql-core'))"
+
+      # --no-sync: do not put back the versions of the lock file.
+      - run: uv run --no-sync pytest

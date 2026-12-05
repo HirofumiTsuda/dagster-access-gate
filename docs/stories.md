@@ -183,10 +183,12 @@ Depends on: S7, S8. Decide first: D11.
 
 As the maintainer, I want to hear about a change in Dagster before a user does.
 
-- [ ] A scheduled CI job, on the newest and on the oldest supported Dagster: the table is complete, the
+- [x] (2026-12-05, `dagster-watch.yml`, every Monday) A scheduled CI job, on the newest and on the oldest supported Dagster: the table is complete, the
       **hash of `graphql_http_endpoint`** is the one that is recorded for that version, and the oracle
       corpus agrees.
-- [ ] A change in the hash fails the job until someone has looked at it and recorded the new one.
+- [x] A change in the hash fails the job until someone has looked at it and recorded the new one
+      (`tests/dagster_endpoint_hashes.json`). The oldest supported Dagster is the bound of `pyproject.toml`, not the
+      version of `uv.lock`. The run-time check of D12 is not part of this and is still open.
 
 Depends on: S1, S2. Decide first: D12.
 
