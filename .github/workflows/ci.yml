@@ -41,6 +41,17 @@ jobs:
 
       - run: scripts/check-image.sh dagster-access-gate:ci
 
+  # The example is what a reader runs first, so it is run here: a real Dagster behind the gate, the
+  # webserver reachable through the gate only, each role, and the audit lines. It builds Dagster,
+  # so it is the slow job.
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: examples/compose/check.sh
+
   lint:
     runs-on: ubuntu-latest
     steps:

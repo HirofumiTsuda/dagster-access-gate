@@ -108,6 +108,11 @@ export DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster
 uv run dagster-access-gate     # listens on 0.0.0.0:8080; the audit lines go to stdout
 ```
 
+### Try it with Docker Compose
+
+[`examples/compose`](examples/compose/README.md) runs a Dagster webserver, the gate in front of it and a mock identity
+provider with one command, and shows what each role can do and the lines it writes.
+
 ### As an image
 
 ```bash
@@ -251,7 +256,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
   on purpose and seeing a test fail.
 - **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions;
   a heavy load; an image; the Helm chart of Dagster; the role table against a real Dagster+ (the roles that it does not state).
-- **Not built yet:** the `alb` source for AWS ALB tokens, a published image and the examples for Compose and Kubernetes, limits and timeouts
+- **Not built yet:** the `alb` source for AWS ALB tokens, a published image and the example for Kubernetes, limits and timeouts
   for large requests.
 
 ## Roadmap
@@ -264,7 +269,8 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [ ] The user from an AWS ALB token
 - [x] **Role-based access control**: refuse a request when the role of the user is not enough, with a rehearsal in `audit-only` ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34))
 - [x] A Dockerfile, built and started in CI ([#9](https://github.com/HirofumiTsuda/dagster-access-gate/issues/9))
-- [ ] Examples for Docker Compose and Kubernetes, and a published image
+- [x] An example for Docker Compose, with a real Dagster, run in CI ([`examples/compose`](examples/compose/README.md))
+- [ ] An example for Kubernetes (the Helm chart of Dagster), and a published image
 - [ ] Limits and timeouts for large requests
 - [ ] Tests against each supported Dagster version, on a schedule
 
