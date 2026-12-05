@@ -185,7 +185,8 @@ and app roles are the better source for roles (**unverified** that they have no 
 | Azure App Service / Container Apps (built-in authentication) | `jwt` | the header `X-MS-TOKEN-AAD-ID-TOKEN`, with the **token store** on; the unsigned `X-MS-CLIENT-PRINCIPAL*` headers are not used |
 | Azure on AKS | `jwt` | oauth2-proxy with the Entra ID provider in front (Application Gateway has no OIDC login: **unverified**) |
 | Cloudflare Access | `jwt` | header `Cf-Access-Jwt-Assertion` (**unverified**) |
-| Cognito, Keycloak, Okta | `jwt` | the ID or access token; the claim for the groups differs |
+| Cognito | `jwt` | the **ID** token: the access token has `client_id` and no `aud`, so the gate refuses it (tested with moto and AWS Emulator, #53); groups in `cognito:groups`, algorithm RS256 |
+| Keycloak, Okta | `jwt` | the ID or access token; the claim for the groups differs |
 | oauth2-proxy | `jwt` | it can pass the ID token in `Authorization` (**unverified**) |
 | a proxy that sends plain headers only (Authelia's forward-auth) | — | put oauth2-proxy, Pomerium or authentik, which can pass a JWT, in front; or see the open question about an opt-in `trusted-headers` |
 | a laptop, a test | `jwt` | `examples/` has a **mock IdP** (signs tokens, serves a JWKS); the tests need one anyway |
