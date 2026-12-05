@@ -58,7 +58,9 @@ GATE_MODE=audit-only docker compose up --build --wait
 
 - `gate`: the image of this repository, read-only, with no capabilities, as user 10001. Its settings are the
   environment variables in `docker-compose.yml`.
-- `webserver`: Dagster 1.13.31 (the version that the gate was tried against) with one job. Telemetry is off.
+- `webserver`: Dagster 1.13.31 (the version that the gate was tried against) with one job. Telemetry is off. Its
+  dependencies, and those of `idp`, are installed with `uv sync --locked` from the `uv.lock` next to each Dockerfile,
+  so every version is fixed, not only the two that are named.
 - `idp`: **a mock. It gives a token to anybody.** In a real deployment the tokens come from your login (Google IAP,
   Cloudflare Access, oauth2-proxy and the like) and the gate holds the public keys of that issuer.
 - The mock identity provider and the gate share the public key through a volume. A real issuer would be a JWKS URL or a
