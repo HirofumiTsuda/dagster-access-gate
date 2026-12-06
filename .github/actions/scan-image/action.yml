@@ -1,0 +1,30 @@
+name: Scan the image
+description: >
+  Scans an image with Trivy and fails on a HIGH or CRITICAL finding that has a fix. The version, the severity and the
+  list of accepted findings are here and nowhere else, so that the scan before a tag (a pull request, the weekly run)
+  and the scan of the publish job cannot differ.
+
+inputs:
+  image-ref:
+    description: The image to scan, by tag or by digest.
+    required: true
+  insecure:
+    description: "'true' for a registry on http (the dry run of the publish workflow)."
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      env:
+        TRIVY_INSECURE: ${{ inputs.insecure }}
+      with:
+        image-ref: ${{ inputs.image-ref }}
+        severity: HIGH,CRITICAL
+        # A finding with no fix cannot be acted on and would fail every run; see #57 for what is done about those.
+        ignore-unfixed: true
+        # What is accepted on purpose, each with a reason and a date.
+        trivyignores: .trivyignore
+        exit-code: "1"
+        version: v0.76.1

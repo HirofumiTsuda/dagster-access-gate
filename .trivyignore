@@ -1,0 +1,8 @@
+# Findings of Trivy that are accepted on purpose. Nothing is accepted now.
+#
+# One line for each, with the reason and the date above it, so that it can be taken out again:
+#
+#   # 2026-12-06: not reachable, the gate does not call it (see #NN)
+#   CVE-2026-00000
+#
+# A finding that has no fix yet is not listed here: it is left out of the scan by `ignore-unfixed`.

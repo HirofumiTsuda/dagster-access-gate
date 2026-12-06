@@ -1,0 +1,47 @@
+name: Image scan
+
+# Scans the image with Trivy BEFORE a tag is pushed, with the same settings as the scan of the publish job (one
+# action, .github/actions/scan-image). Without it a finding shows up when a tag has been pushed: the image is public
+# and not signed. This happens without any change here, when an advisory is published for a package of the base image,
+# so it runs every week as well as for a change of the image.
+
+on:
+  schedule:
+    - cron: "23 5 * * 3" # Wednesdays, 05:23 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "src/**"
+      - ".trivyignore"
+      - ".github/actions/scan-image/**"
+      - ".github/workflows/image-scan.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # amd64 only, and loaded into the daemon: Trivy reads it from there. The publish job scans what it pushed.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: dagster-access-gate:scan
+
+      - uses: ./.github/actions/scan-image
+        with:
+          image-ref: dagster-access-gate:scan
