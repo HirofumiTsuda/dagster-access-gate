@@ -157,7 +157,7 @@ Depends on: S6.
 
 As an operator, I want an image to run next to the webserver, so that I do not have to change the Dagster image.
 
-- [x] A Dockerfile (Alpine, about 75 MB, user 10001, no shell, nothing written); the configuration is environment variables.
+- [x] A Dockerfile (Alpine, about 85 MB, no pip, user 10001, no shell, nothing written); the configuration is environment variables.
 - [x] An `examples/compose` with a webserver and the gate (checked in CI by `check.sh`); the webserver listens on the loopback of the
       shared network namespace only, so that it is reachable through the gate only.
 - [ ] An example of `dagsterWebserver.extraContainers` for the Dagster Helm chart.
