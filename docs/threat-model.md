@@ -1,7 +1,8 @@
 # Threat model: dagster-access-gate
 
-Status: second draft, 2026-12-01, cut down to **what the gate itself can stop**. Written from `design.md`;
-nothing is implemented. **open** = not decided. **unverified** = believed, not tried.
+Status: written on 2026-12-01 from `design.md`, before the code, and cut down to **what the gate itself can stop**. Most of it is
+built now. The last column was brought up to date for some rows when they were built ("built"), **not for all of them**: a row that
+says "design" can be built, and `design.md` says what is. **open** = not decided. **unverified** = believed, not tried.
 
 ## What is protected
 
