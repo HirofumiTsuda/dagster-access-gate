@@ -397,3 +397,34 @@ def test_audit_only_accepts_roles_that_are_set_but_does_not_need_any() -> None:
 def test_audit_only_still_refuses_a_role_entry_that_is_wrong() -> None:
     with pytest.raises(SettingsError, match=ROLES_GROUPS):
         Settings.from_environ(jwt_of() | {ROLES_GROUPS: "admins=BOSS"})
+
+
+def test_a_port_that_is_the_variable_of_a_kubernetes_service_says_where_it_comes_from() -> (
+    None
+):
+    # Kubernetes puts, in each pod, a variable for each Service of the namespace, named after the Service and written
+    # like a link of Docker. A Service called dagster-access-gate makes DAGSTER_ACCESS_GATE_PORT=tcp://10.96.0.1:80,
+    # which is the name of the port setting of the gate. The gate has to refuse it (a URL is not a port), and its
+    # message has to say where the value comes from: "must be a number" alone sends a person to look for a typo.
+    with pytest.raises(SettingsError) as error:
+        Settings.from_environ(
+            {
+                **JWT,
+                UPSTREAM: "http://x",
+                "DAGSTER_ACCESS_GATE_PORT": "tcp://10.96.127.110:80",
+            }
+        )
+
+    message = str(error.value)
+    assert "DAGSTER_ACCESS_GATE_PORT" in message
+    assert "tcp://10.96.127.110:80" in message
+    assert "Kubernetes" in message and "enableServiceLinks" in message
+
+
+def test_a_port_that_is_just_wrong_does_not_blame_kubernetes() -> None:
+    with pytest.raises(SettingsError) as error:
+        Settings.from_environ(
+            {**JWT, UPSTREAM: "http://x", "DAGSTER_ACCESS_GATE_PORT": "eighty"}
+        )
+
+    assert "Kubernetes" not in str(error.value)
