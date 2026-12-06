@@ -1,0 +1,40 @@
+# What the chart cannot give. The names and labels are those of the release `dagster` in the namespace of the
+# chart; with another release name, change `instance` and the name of the chart's Service.
+
+# A Service that points at the gate (the chart's Service points at the webserver, and cannot be changed).
+# Point your Ingress, or your login proxy, at THIS Service and never at the chart's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dagster-gate
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: dagster
+    app.kubernetes.io/instance: dagster
+    component: dagster-webserver
+  ports:
+    - name: http
+      port: 80
+      targetPort: gate
+---
+# The webserver listens on 0.0.0.0, so any pod could reach it at the address of the pod and skip the gate.
+# This lets traffic into the pod on the port of the gate only. The gate reaches the webserver on 127.0.0.1,
+# which a NetworkPolicy does not touch, and the probes of the kubelet are not blocked either.
+# It needs a network plugin that enforces NetworkPolicy (the VPC CNI of EKS with network policy turned on,
+# Calico, Cilium, kindnet of kind). Without one this object is accepted and does nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dagster-webserver-only-the-gate
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dagster
+      app.kubernetes.io/instance: dagster
+      component: dagster-webserver
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080

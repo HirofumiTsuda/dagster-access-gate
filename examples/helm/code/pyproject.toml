@@ -1,0 +1,15 @@
+[project]
+name = "helm-example-code"
+version = "0"
+description = "A code location with one job, for the helm example (not a package)"
+requires-python = ">=3.13,<3.14"
+# The version that the gate was tried against. dagster-k8s and dagster-postgres are what the pods of a run need
+# when the chart's instance uses the Kubernetes run launcher and Postgres; they pin the matching Dagster.
+dependencies = [
+    "dagster==1.13.31",
+    "dagster-k8s",
+    "dagster-postgres",
+]
+
+[tool.uv]
+package = false

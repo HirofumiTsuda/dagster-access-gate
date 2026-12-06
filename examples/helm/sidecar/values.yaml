@@ -1,0 +1,56 @@
+# Added to values.yaml for the sidecar way:  helm upgrade --install dagster dagster/dagster -f values.yaml -f sidecar/values.yaml
+# The gate is a second container in the pod of the webserver, with the public key of your identity provider from a Secret
+# (kubectl create secret generic gate-keys --from-file=public.pem=idp-public.pem).
+dagsterWebserver:
+  volumes:
+    - name: gate-keys
+      secret:
+        secretName: gate-keys
+
+  extraContainers:
+    - name: gate
+      # The image of this repository. In a cluster of your own, the one that you pushed to your registry.
+      image: dagster-access-gate:example
+      imagePullPolicy: IfNotPresent
+      ports:
+        - name: gate
+          containerPort: 8080
+      env:
+        # The webserver of the same pod, on its port. Pods share the network namespace.
+        - name: DAGSTER_ACCESS_GATE_UPSTREAM
+          value: http://127.0.0.1:80
+        - name: DAGSTER_ACCESS_GATE_JWT_KEY_FILE
+          value: /keys/public.pem
+        - name: DAGSTER_ACCESS_GATE_JWT_ISSUERS
+          value: https://idp.example.com
+        - name: DAGSTER_ACCESS_GATE_JWT_AUDIENCES
+          value: dagster-access-gate
+        - name: DAGSTER_ACCESS_GATE_JWT_GROUPS_CLAIM
+          value: groups
+        - name: DAGSTER_ACCESS_GATE_ROLES_GROUPS
+          value: viewers=VIEWER,launchers=LAUNCHER,editors=EDITOR,admins=ADMIN
+        # audit-only rehearses: nothing is refused, and each line says what enforce would do.
+        - name: DAGSTER_ACCESS_GATE_MODE
+          value: enforce
+      volumeMounts:
+        - name: gate-keys
+          mountPath: /keys
+          readOnly: true
+      readinessProbe:
+        httpGet:
+          path: /health
+          port: gate
+        periodSeconds: 10
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]

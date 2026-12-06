@@ -1,0 +1,51 @@
+name: Helm example
+
+# The gate in the pod of the official Dagster chart, in a kind cluster: the roles through the gate, and no other pod
+# reaching the webserver without it. It pulls Dagster and Postgres and takes about fifteen minutes, so it does not
+# run for every pull request: for a change of the example or of what it builds, and once a week (a new chart or
+# Dagster can change what it needs).
+
+on:
+  schedule:
+    - cron: "41 4 * * 2" # Tuesdays, 04:41 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "examples/helm/**"
+      - "Dockerfile"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "src/**"
+      - "examples/fluentd/kubernetes.conf"
+      - ".github/workflows/helm-example.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-example-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helm:
+    name: helm (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # one way failing must not hide the other
+      matrix:
+        mode: [front, sidecar]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      # The runner image brings kind, helm and kubectl; say which, so that a failure to find one is plain.
+      - name: Tools
+        run: |
+          kind version
+          helm version --short
+          kubectl version --client
+          docker version --format 'docker {{.Server.Version}}'
+
+      - run: examples/helm/check.sh ${{ matrix.mode }}

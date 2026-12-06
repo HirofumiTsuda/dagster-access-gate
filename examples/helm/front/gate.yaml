@@ -1,0 +1,124 @@
+# The gate in front of the webserver of the official Dagster chart:
+#
+#   Ingress  ->  Service dagster-access-gate  ->  Deployment dagster-access-gate
+#            ->  Service dagster-dagster-webserver (of the chart)  ->  the webserver
+#
+#   kubectl create secret generic gate-keys --from-file=public.pem=idp-public.pem
+#   kubectl apply -f front/gate.yaml
+#
+# The names are those of the release `dagster` in the namespace of the chart (the Service of the webserver is
+# dagster-dagster-webserver); with another release name, change DAGSTER_ACCESS_GATE_UPSTREAM and the labels of the
+# NetworkPolicy. Read README.md: the NetworkPolicy at the end is not optional.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dagster-access-gate
+  labels:
+    app.kubernetes.io/name: dagster-access-gate
+spec:
+  # The gate keeps nothing between requests (the keys it fetched are a cache), so it can be scaled as you like.
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dagster-access-gate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dagster-access-gate
+    spec:
+      # Kubernetes puts an environment variable in each pod for each Service of the namespace, named after the Service:
+      # a Service called dagster-access-gate gives DAGSTER_ACCESS_GATE_PORT=tcp://10.96.0.1:80, which is the name of the
+      # port setting of the gate, and the gate refuses to start ("must be a number"). Turn that off.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gate
+          # The image of this repository. In a cluster of your own, the one that you pushed to your registry.
+          image: dagster-access-gate:example
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # The Service of the webserver, which is the chart's.
+            - name: DAGSTER_ACCESS_GATE_UPSTREAM
+              value: http://dagster-dagster-webserver:80
+            - name: DAGSTER_ACCESS_GATE_JWT_KEY_FILE
+              value: /keys/public.pem
+            - name: DAGSTER_ACCESS_GATE_JWT_ISSUERS
+              value: https://idp.example.com
+            - name: DAGSTER_ACCESS_GATE_JWT_AUDIENCES
+              value: dagster-access-gate
+            - name: DAGSTER_ACCESS_GATE_JWT_GROUPS_CLAIM
+              value: groups
+            - name: DAGSTER_ACCESS_GATE_ROLES_GROUPS
+              value: viewers=VIEWER,launchers=LAUNCHER,editors=EDITOR,admins=ADMIN
+            # audit-only rehearses: nothing is refused, and each line says what enforce would do.
+            - name: DAGSTER_ACCESS_GATE_MODE
+              value: enforce
+          volumeMounts:
+            - name: gate-keys
+              mountPath: /keys
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: gate-keys
+          secret:
+            secretName: gate-keys
+---
+# What your Ingress, or the login proxy in front of Dagster, points at. Never point it at the Service of the chart.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dagster-access-gate
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: dagster-access-gate
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# The webserver listens on 0.0.0.0 (the chart cannot be told otherwise), so any pod could reach it and skip the gate.
+# This lets into the pods of the webserver the pods of the gate only. The probes of the kubelet are not blocked.
+# It needs a network plugin that enforces NetworkPolicy (the VPC CNI of EKS with its network policy turned on,
+# Calico, Cilium, kindnet of kind). Without one this object is accepted and does nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dagster-webserver-only-from-the-gate
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dagster
+      app.kubernetes.io/instance: dagster
+      component: dagster-webserver
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: dagster-access-gate
+      ports:
+        - protocol: TCP
+          port: 80

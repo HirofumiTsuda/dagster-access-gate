@@ -232,6 +232,13 @@ there, the other ways in have to be closed by a NetworkPolicy.
 | `DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG` | `8192` | characters of it in the line (the rest goes to `overflow` lines) |
 | `DAGSTER_ACCESS_GATE_MAX_RESPONSE` | `1048576` | the most of an answer that is read to find the run id |
 
+### On Kubernetes
+
+[`examples/helm`](examples/helm/README.md) puts the gate in front of the webserver of the **official** Dagster Helm chart, as a Deployment of its own or as a container of the
+pod of the webserver, with Fluentd on the nodes to collect the lines. **Read it before you rely on it**: the chart starts the webserver on `0.0.0.0` and cannot be
+told otherwise, so a NetworkPolicy is what keeps the gate the only way in, and a Service named like the gate breaks it unless `enableServiceLinks` is off. Both forms are
+checked on kind in CI.
+
 ### With Amazon Cognito
 
 Use the **ID token** of a user pool with the `jwt` source. Something in front of the gate has to send it in a header
@@ -440,9 +447,9 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
   only JSON lines; with roles set, a viewer could not launch, a launcher could, a launcher could not reload the
   workspace and an editor could. The tests (about 1,500) include hostile input, and most rules were checked by breaking them
   on purpose and seeing a test fail.
-- **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions; a node of a real cluster for the Fluentd configuration;
-  a heavy load; the published image on `arm64` (it is built for it, and CI starts the `amd64` one); the Helm chart of Dagster; the role table against a real Dagster+ (the roles that it does not state).
-- **Not built yet:** the `alb` source for AWS ALB tokens, the example for Kubernetes, limits and timeouts
+- **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions; a cluster that is not kind (the Kubernetes example runs on kind and its network plugin, kindnet; **EKS has not been tried**);
+  a heavy load; the published image on `arm64` (it is built for it, and CI starts the `amd64` one); the role table against a real Dagster+ (the roles that it does not state).
+- **Not built yet:** the `alb` source for AWS ALB tokens, limits and timeouts
   for large requests.
 
 ## Roadmap
@@ -459,7 +466,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] A published image: GHCR, `amd64` and `arm64`, signed, from a tag (`docker-publish.yml`, with a dry run that publishes nothing)
 - [x] The image is scanned with Trivy before a tag and every week (`image-scan.yml`)
 - [x] How to collect the lines: Fluentd configurations for Kubernetes and for the Docker log driver, checked against the real lines ([`examples/fluentd`](examples/fluentd/README.md))
-- [ ] An example for Kubernetes (the Helm chart of Dagster), with a log collector in it
+- [x] An example for Kubernetes with the official Dagster chart, in two forms (in front of the Service, or in the pod of the webserver), with Fluentd on the nodes, run on kind in CI every week ([`examples/helm`](examples/helm/README.md))
 - [ ] Cognito tried with a real user pool ([#53](https://github.com/HirofumiTsuda/dagster-access-gate/issues/53))
 - [ ] An example for Amazon ECS ([#55](https://github.com/HirofumiTsuda/dagster-access-gate/issues/55))
 - [ ] Limits and timeouts for large requests

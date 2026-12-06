@@ -162,7 +162,8 @@ As an operator, I want an image to run next to the webserver, so that I do not h
       shared network namespace only, so that it is reachable through the gate only.
 - [x] The image is published to GHCR on a tag (2026-12-06, `v0.1.0`): `amd64` and `arm64`, scanned, signed, and the pushed image started. The workflow has a dry run that
       publishes nothing (the first release of dagster-prometheus-exporter was the first run of its workflow, and what it published was wrong).
-- [ ] An example of `dagsterWebserver.extraContainers` for the Dagster Helm chart.
+- [x] (2026-12-06, `examples/helm`) An example of `dagsterWebserver.extraContainers` for the Dagster Helm chart, and of the gate in front of its Service. The chart starts the
+      webserver on `0.0.0.0`, so the gate is not the only way in unless a NetworkPolicy closes the others: the example has it, and its check deletes it to see the webserver open.
 - [x] CI builds the image and starts it (the gate answers `GET /health`; `scripts/check-image.sh` also checks the user, a JSON refusal and the refusal to start with no identity). The image is what is shipped, so
       this is also what checks `pyproject.toml`, the build backend and the `dagster-access-gate` command.
 - [ ] The README says: the gate is in the path (down means the UI is down), the deployment must keep the

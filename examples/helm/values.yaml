@@ -1,0 +1,22 @@
+# Values for the OFFICIAL Dagster chart (dagster/dagster), the same for both ways of putting the gate in front of
+# the webserver (front/ and sidecar/). The chart itself is not changed: this only gives it a code location, because
+# the example image that the chart points at does not hold the file it names (Dagster 1.13.31), and the pod of
+# that code location crash-loops without this.
+# The code location of the example: one job (code/). In a cluster of your own, your code image.
+dagster-user-deployments:
+  enabled: true
+  deployments:
+    - name: example
+      image:
+        repository: helm-example-code
+        tag: local
+        pullPolicy: IfNotPresent
+      dagsterApiGrpcArgs: ["--python-file", "/opt/code/job.py"]
+      port: 3030
+
+# The image of a run is the one of the code location, which is local here and must not be pulled.
+runLauncher:
+  type: K8sRunLauncher
+  config:
+    k8sRunLauncher:
+      imagePullPolicy: IfNotPresent
