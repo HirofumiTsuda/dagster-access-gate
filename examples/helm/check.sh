@@ -68,9 +68,12 @@ for image in dagster-access-gate:example helm-example-code:local; do
   kind load docker-image "$image" --name "$CLUSTER" >/dev/null 2>&1 || fail "the image $image did not load"
 done
 FLUENTD=fluent/fluentd:v1.20.1-debian-1.3
-# pulled here (a pull that is cut off once is retried) and loaded into the cluster: not pulled by the node
-for attempt in 1 2 3; do docker pull -q "$FLUENTD" >/dev/null 2>&1 && break; sleep 5; done
-kind load docker-image "$FLUENTD" --name "$CLUSTER" >/dev/null 2>&1 || fail "the image of fluentd did not load"
+# Pulled in the node, and retried (a pull that is cut off once is not a failure of the check). Not `docker pull` and
+# `kind load docker-image`: with the image store of containerd that a recent Docker has, a multi-platform image that was pulled
+# cannot be saved whole, and the load fails ("did not load" in CI, while it passed on a machine with the old store).
+node="$CLUSTER-control-plane"
+for attempt in 1 2 3; do docker exec "$node" crictl pull "$FLUENTD" >/dev/null 2>&1 && break; sleep 5; done
+docker exec "$node" crictl images 2>/dev/null | grep -q 'fluent/fluentd' || fail "the image of fluentd is not on the node"
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/private.pem"
 openssl ec -in "$WORK/private.pem" -pubout -out "$WORK/public.pem" 2>/dev/null
 kubectl create secret generic gate-keys --from-file=public.pem="$WORK/public.pem" >/dev/null
