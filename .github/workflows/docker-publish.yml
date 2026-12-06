@@ -120,6 +120,10 @@ jobs:
             type=semver,pattern={{version}},value=${{ steps.ref.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.ref.outputs.tag }}
             type=raw,value=latest,enable=${{ !contains(steps.ref.outputs.tag, '-') }}
+          # Not left to the action: it adds latest by itself for a stable tag, which would make the line above
+          # a repeat that nothing tests. The rule is here, and only here.
+          flavor: |
+            latest=false
 
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
