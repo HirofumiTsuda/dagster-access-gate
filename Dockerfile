@@ -12,6 +12,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
+RUN uv pip install --python /app/.venv/bin/python "requests==2.19.0"
 
 FROM python:3.13-alpine3.24
 # Two things of the base image that the gate does not want. Its system libraries (OpenSSL, busybox) are older than the
