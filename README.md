@@ -15,6 +15,9 @@ Dagster OSS has no login and no record of who launched a run, who stopped it, or
 `dagster-access-gate` is a small reverse proxy that you put in front of `dagster-webserver`. Run it as a container next
 to the webserver (in the same pod or task), or as a Deployment of its own. It does not change or patch Dagster.
 
+It adds an **audit log** and **role-based access control (RBAC)** to Dagster OSS, with the user taken from the login you already
+have (SSO, OIDC): any login that puts a signed JWT in a header.
+
 | | What you get | State |
 |---|---|---|
 | **Audit log** | One JSON line for each mutation: who, what, on which job, run, schedule or asset, with what config, and how it ended, including the id of the run that a launch made. You can search it with DuckDB or Athena. | works |

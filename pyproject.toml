@@ -1,8 +1,35 @@
 [project]
 name = "dagster-access-gate"
 version = "0.1.0"
-description = "An audit log of who ran what for the Dagster OSS webserver, as a sidecar (the user comes from a JWT, the log is JSON lines)"
+description = "Audit log and role-based access control (RBAC) for Dagster OSS: a reverse proxy in front of dagster-webserver. The user comes from the JWT of your login; the log is JSON lines."
 readme = "README.md"
+keywords = [
+    "dagster",
+    "audit-log",
+    "rbac",
+    "access-control",
+    "authentication",
+    "authorization",
+    "reverse-proxy",
+    "sidecar",
+    "jwt",
+    "oidc",
+    "sso",
+    "graphql",
+    "security",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: Proxy Servers",
+    "Topic :: Security",
+]
 authors = [
     { name = "Hirofumi Tsuda" }
 ]
@@ -17,6 +44,13 @@ dependencies = [
     "uvicorn>=0.55.0",
     "websockets>=17.4",
 ]
+
+[project.urls]
+Homepage = "https://github.com/HirofumiTsuda/dagster-access-gate"
+Repository = "https://github.com/HirofumiTsuda/dagster-access-gate"
+Issues = "https://github.com/HirofumiTsuda/dagster-access-gate/issues"
+Security = "https://github.com/HirofumiTsuda/dagster-access-gate/security/policy"
+"Container image" = "https://github.com/HirofumiTsuda/dagster-access-gate/pkgs/container/dagster-access-gate"
 
 [project.scripts]
 dagster-access-gate = "dagster_access_gate:main"
