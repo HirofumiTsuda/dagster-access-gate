@@ -1,10 +1,19 @@
 # dagster-access-gate
 
-**Know who did what in Dagster OSS, and (next) decide who may do what.**
+[![CI](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/ci.yml)
+[![Dagster watch](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/dagster-watch.yml/badge.svg)](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/dagster-watch.yml)
+[![Image scan](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/image-scan.yml/badge.svg)](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/image-scan.yml)
+[![CodeQL](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/codeql.yml/badge.svg)](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/codeql.yml)
+[![Version](https://img.shields.io/github/v/tag/HirofumiTsuda/dagster-access-gate?label=version)](https://github.com/HirofumiTsuda/dagster-access-gate/tags)
+[![Image on GHCR](https://img.shields.io/badge/ghcr.io-dagster--access--gate-2496ED?logo=docker&logoColor=white)](https://github.com/HirofumiTsuda/dagster-access-gate/pkgs/container/dagster-access-gate)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![License: MIT](https://img.shields.io/github/license/HirofumiTsuda/dagster-access-gate)](LICENSE)
+
+**Know who did what in Dagster OSS, and decide who may do what.**
 
 Dagster OSS has no login and no record of who launched a run, who stopped it, or who turned a schedule on.
-`dagster-access-gate` is a small proxy that you put in front of `dagster-webserver`, as a sidecar (next to it,
-in the same pod or task). It does not change or patch Dagster.
+`dagster-access-gate` is a small reverse proxy that you put in front of `dagster-webserver`. Run it as a container next
+to the webserver (in the same pod or task), or as a Deployment of its own. It does not change or patch Dagster.
 
 | | What you get | State |
 |---|---|---|
@@ -23,9 +32,9 @@ signed); there is no GitHub release page and no package on PyPI yet. See
 - [How it works](#how-it-works)
 - [What a line says](#what-a-line-says)
 - [Run it](#run-it)
-- [Find who did what](#find-who-did-what)
-- [With Amazon Cognito](#with-amazon-cognito)
 - [Roles](#roles)
+- [Collect the lines](#collect-the-lines)
+- [Find who did what](#find-who-did-what)
 - [What it covers, and what it does not](#what-it-covers-and-what-it-does-not)
 - [What is tried and what is not](#what-is-tried-and-what-is-not)
 - [Roadmap](#roadmap)
@@ -55,10 +64,47 @@ Dagster reads it and know who sent it, and that is the part that is built and te
 
 ## How it works
 
+```mermaid
+flowchart LR
+    user(["browser / client"])
+    login["login in front<br/>ALB, IAP, oauth2-proxy ...<br/>puts a signed JWT in a header"]
+    subgraph gate["dagster-access-gate :8080"]
+        direction TB
+        verify["verify the JWT<br/>(public keys of the login)"]
+        read["read the GraphQL request<br/>the way Dagster reads it"]
+        judge{"role enough?<br/>(enforce)"}
+        verify --> read --> judge
+    end
+    dagster["dagster-webserver"]
+    out[("stdout<br/>one JSON line<br/>per mutation")]
+    store[("your collector<br/>and store<br/>DuckDB, Athena ...")]
+
+    user --> login
+    login -- "request + JWT" --> verify
+    verify -. "no identity: 401" .-> user
+    judge -- "yes" --> dagster
+    judge -. "no: 403" .-> user
+    gate -.-> out --> store
 ```
-browser -> [login: ALB, IAP, oauth2-proxy ...] -> [dagster-access-gate :8080] -> [dagster-webserver 127.0.0.1:3000]
-                  puts a JWT in a header                      |
-                                                              +-> JSON lines on stdout -> your collector -> your store
+
+What happens to a request that launches a run:
+
+```mermaid
+sequenceDiagram
+    participant U as user (through the login)
+    participant G as dagster-access-gate
+    participant D as dagster-webserver
+    U->>G: POST /graphql, launchRun, with the JWT
+    G->>G: verify the JWT, read the request, take the role
+    alt the role is not enough (enforce)
+        G-->>U: 403 Forbidden
+        Note over G: line "refused": who, role, required_role
+    else allowed
+        G->>D: the request, without the token
+        D-->>G: LaunchRunSuccess, with the run id
+        G-->>U: the answer, unchanged
+        Note over G: line "mutation": who, run id, outcome
+    end
 ```
 
 - The login in front of the gate (not the gate) signs in the user and sends a **JWT**. The gate checks its
@@ -68,6 +114,10 @@ browser -> [login: ALB, IAP, oauth2-proxy ...] -> [dagster-access-gate :8080] ->
 - The gate reads each GraphQL request the way Dagster reads it, names the mutations in it (behind an alias or a
   fragment too), and writes a line after the answer is known. It reads the answer to find the id of the run that a launch made.
 - A read-only query and a page of the UI leave no line.
+- **Where to run it.** In the same pod or task as the webserver, with the webserver on `127.0.0.1`: then the gate is the only
+  way in, and nothing else is needed (the Docker Compose example does this). Or as a Deployment of its own in front of the Service of
+  the webserver: then the webserver must accept the gate only (a NetworkPolicy), because the official Dagster Helm chart starts the
+  webserver on `0.0.0.0` and cannot be told otherwise.
 
 ## What a line says
 
@@ -96,19 +146,7 @@ The fields and the rules are in [`docs/design.md`](docs/design.md) ("What a line
 
 ## Run it
 
-It needs Python 3.13 and [uv](https://docs.astral.sh/uv/).
-
-```bash
-git clone https://github.com/HirofumiTsuda/dagster-access-gate.git && cd dagster-access-gate
-uv sync
-
-export DAGSTER_ACCESS_GATE_UPSTREAM=http://127.0.0.1:3000          # the webserver
-export DAGSTER_ACCESS_GATE_JWT_KEY_FILE=/etc/gate/idp-public.pem   # or ..._JWKS_URL=https://idp.example.com/keys
-export DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://idp.example.com
-export DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster
-
-uv run dagster-access-gate     # listens on 0.0.0.0:8080; the audit lines go to stdout
-```
+From a try-out to your own cluster: the [Compose example](#try-it-with-docker-compose), [the image](#as-an-image), or [the source](#from-source).
 
 ### Try it with Docker Compose
 
@@ -146,12 +184,31 @@ system can be read-only. It has a health check (`GET /health`). The configuratio
 `scripts/check-image.sh IMAGE` is what CI runs: it starts the image read-only with no capabilities and checks `/health`, the
 user, a refusal that is one JSON line on stdout, and that the gate will not start with no identity.
 
+### From source
+
+It needs Python 3.13 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/HirofumiTsuda/dagster-access-gate.git && cd dagster-access-gate
+uv sync
+
+export DAGSTER_ACCESS_GATE_UPSTREAM=http://127.0.0.1:3000          # the webserver
+export DAGSTER_ACCESS_GATE_JWT_KEY_FILE=/etc/gate/idp-public.pem   # or ..._JWKS_URL=https://idp.example.com/keys
+export DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://idp.example.com
+export DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster
+
+uv run dagster-access-gate     # listens on 0.0.0.0:8080; the audit lines go to stdout
+```
+
+### Before you rely on it
+
 The gate **does not start** without a way to tell who a request is: the keys, at least one issuer, and at
 least one audience. It also refuses an algorithm that is `none` or HMAC, a keys URL that is not https (the
 loopback excepted), and a key file that is missing, is not a key, or holds a private key.
 
 The webserver should listen on the loopback only (`dagster-webserver -h 127.0.0.1`), in the same pod or task,
-so that the gate is the only way to it.
+so that the gate is the only way to it. The official Dagster Helm chart cannot do this (it starts the webserver on `0.0.0.0`):
+there, the other ways in have to be closed by a NetworkPolicy.
 
 ### Settings
 
@@ -192,6 +249,137 @@ group is identified and has no role. **Tried with** moto and with AWS Emulator (
 with a real user pool yet; the addresses above are from the AWS documentation, not from a run (tracked in
 [#53](https://github.com/HirofumiTsuda/dagster-access-gate/issues/53)).
 
+## Roles
+
+The roles are those of Dagster+: VIEWER < LAUNCHER < EDITOR < ADMIN, and each includes the ones before it.
+**A user with no role is refused for everything** but `GET /health`.
+
+### How roles are assigned
+
+The gate has **no list of users and no screen for roles**. A person gets a role in two places, and only the second is the gate's:
+
+1. **At your identity provider.** Put the person in a group (Google Workspace, Okta, Entra ID, Keycloak and Cognito all have
+   groups) and have the login put the groups in the token. This is where you add, move and remove people.
+2. **In the settings of the gate.** Say which group means which role:
+
+```bash
+export DAGSTER_ACCESS_GATE_JWT_GROUPS_CLAIM=groups     # the claim of the token that holds the groups
+export DAGSTER_ACCESS_GATE_ROLES_GROUPS="dagster-viewers=VIEWER,dagster-ops=LAUNCHER,dagster-data-eng=EDITOR,dagster-admins=ADMIN"
+```
+
+A person gets the **highest** role that applies:
+
+| The person | The gate gives |
+|---|---|
+| is in a group of `ROLES_GROUPS` | the role of that group (the highest, for several groups) |
+| is named in `ROLES_USERS` (by `sub`, or by email in any case) | that role |
+| is identified, and `DEFAULT_ROLE` is set | the default role, for everybody |
+| none of these | **no role**: refused for everything, even to look |
+
+For example, everybody who is identified may look, the ops team may launch, and two people may do everything:
+
+```bash
+export DAGSTER_ACCESS_GATE_DEFAULT_ROLE=VIEWER
+export DAGSTER_ACCESS_GATE_ROLES_GROUPS="dagster-ops=LAUNCHER"
+export DAGSTER_ACCESS_GATE_ROLES_USERS="alice@example.com=ADMIN,bob@example.com=ADMIN"
+```
+
+**Changing a role.**
+
+- *Move a person to another group at the provider.* It takes effect with their **next token**: the gate reads the groups from each
+  token, so there is nothing to restart.
+- *Remove a person.* The same, but their **current token stays valid until it expires** (`exp`, with 30 seconds of leeway): the
+  gate keeps no session that it could cancel. A short life for the token at the login makes this short.
+- *Change what a group means, or add a group.* Edit the settings and **restart the gate**: they are read at start.
+- *Somebody who must never be locked out* (you, when the provider is down or the groups are wrong): name them in `ROLES_USERS`.
+
+**Seeing who has which role.** There is no list. Each line of a mutation or of a refusal carries the `role` of the user (`null` when the
+user has none), so the lines say who was seen, with which role. Reads leave no line, so a person who only looks is not in them:
+
+```sql
+SELECT sub, email, coalesce(role, '(no role)') AS role, count(*) AS events, max(time) AS last_seen
+FROM read_json_auto('audit.jsonl', format = 'newline_delimited')
+WHERE sub IS NOT NULL AND event_type IN ('mutation', 'refused')
+GROUP BY sub, email, role
+ORDER BY last_seen DESC;
+```
+
+**Where the groups come from** depends on the provider (what follows is from their documentation, not from a run against them).
+`JWT_GROUPS_CLAIM` is the name of the claim, and the claim has to be **a list of strings**: anything else is read as no groups.
+
+| Provider | Claim | Note |
+|---|---|---|
+| Okta, Keycloak | `groups` | add a groups claim (a mapper) to the token |
+| Amazon Cognito | `cognito:groups` | in the ID token; see [With Amazon Cognito](#with-amazon-cognito) |
+| Microsoft Entra ID | `groups` | the ids of the groups unless it is set up otherwise, and at most 200 in a token: past that the claim is left out, the gate sees **no groups**, and the person has no role |
+| Google IAP | (none) | its signed header has the email and no groups: use `ROLES_USERS` with emails, or `DEFAULT_ROLE` |
+
+Whoever can change the groups at the provider can change the roles.
+
+### Turn it on in two steps
+
+First run in `audit-only` (the default) with the roles set: nothing is refused, and each
+line says `allowed: false` where `enforce` would refuse. Look at who would be refused, then set `MODE=enforce`.
+
+```bash
+# first: audit-only, and look at the lines with allowed=false; then:
+export DAGSTER_ACCESS_GATE_MODE=enforce
+```
+
+In `enforce`, a refusal is a `403 Forbidden` that does not say why, and nothing reaches the webserver. A request with
+several mutations is refused whole if one is not allowed. A request that cannot be read is refused for every role.
+A WebSocket needs a role when it is opened. A mutation that the table does not know needs ADMIN. The gate **does not
+start** in `enforce` if nobody could get a role, or if groups are mapped and `GROUPS_CLAIM` is not set.
+
+### What each role may do
+
+| Role | May do |
+|---|---|
+| VIEWER | look: the pages, read-only queries, subscriptions |
+| LAUNCHER | launch, re-execute, terminate and delete runs (also several at a time), and cancel backfills |
+| EDITOR | also: start, stop and reset schedules and sensors, launch backfills, wipe assets, report asset events, add or delete dynamic partitions, concurrency limits, reload or shut down code locations and workspaces |
+| ADMIN | also: the components (a feature that is only in Dagster+) |
+
+**Dagster+ is the authority.** The roles come from the page [User roles and permissions](https://docs.dagster.io/deployment/dagster-plus/authentication-and-access-control/rbac/user-roles-permissions) of Dagster+ and
+from the changelog of Dagster (1.8.9), applied to the permission that the code of Dagster asks for in each mutation
+(`dagster._core.workspace.permissions`). Where Dagster+ says nothing (launching a backfill, the dry runs,
+concurrency limits, reporting asset events), the role is the most restrictive that fits, and it is marked **not verified**.
+[dagster-authkit](https://github.com/maltzsama/dagster-authkit/blob/134f32959b1b5ed7dc8cf2fa82ac520ed9c55953/dagster_authkit/auth/backends/base.py) is only a second opinion.
+The table is [`mutations.json`](src/dagster_access_gate/mutations.json), and the reasons are in
+[`docs/design.md`](docs/design.md) ("Categories, and roles").
+
+**If a role looks wrong to you, please say so.** Say a launcher is refused for something that Dagster+ lets a launcher
+do. Open an issue with the name of the mutation and the role that you expected. In `audit-only` the lines with
+`allowed: false` show who would be refused, and they are the place to start.
+
+## Collect the lines
+
+The gate writes each line to its standard output and nothing else: it keeps no file and sends no line anywhere. How the lines
+get to the place where you search them is for you to choose, and anything that reads the logs of containers will do.
+[`examples/fluentd`](examples/fluentd/README.md) has two [Fluentd](https://www.fluentd.org/) configurations:
+
+- **Kubernetes** (`kubernetes.conf`): Fluentd on each node reads the log files of the containers of the gate, takes only the
+  standard output, drops the wrapper that the container runtime writes around each line, and writes the line as the gate wrote it.
+- **Docker or Compose** (`docker.conf`): the `fluentd` log driver sends each line to Fluentd, which drops the wrapper of the driver.
+
+Both end in a file, one JSON line each, which DuckDB reads (the next section). For another place (S3 for Athena, Elasticsearch,
+CloudWatch Logs), change the `<match>` block: the plugin changes, the filters do not.
+
+Two things that a collector gets wrong, and that the configurations and their check are there for:
+
+- **The line has a `time` of its own.** A JSON parser takes the field that it is told is the time out of the record, and the gate's
+  `time` would be gone (`keep_time_key true`).
+- **Only the standard output is audit.** What the gate says on the standard error is its own log. A JSON log line on stderr is
+  not an audit line, and must not become one.
+
+A collector that delivers at least once can repeat a line: a line is told apart by `request_id` and `index` (and `part` for an
+`overflow` line). Keep them.
+
+`check.sh` of that directory (run in CI) feeds Fluentd with lines that the code of the gate wrote (a mutation, a refusal, a request with
+no identity, and a launch whose long config is cut, with its `overflow` lines) and compares what comes out with what went in,
+field for field. **Tried:** log files in the format of the runtime, which the script writes, and the real image of the gate with the
+Docker log driver. **Not tried:** a node of a real cluster, and any output but a file.
+
 ## Find who did what
 
 The lines are flat JSON, so DuckDB or Athena can read them as they are. With DuckDB (`audit.jsonl` is the
@@ -226,46 +414,6 @@ GROUP BY request_id, field;
 Because a run config is stored by Dagster itself, a run that was launched and later deleted is still
 joined to its launch by `run:<id>`, and its config is in the record.
 
-## Roles
-
-The roles are those of Dagster+: VIEWER < LAUNCHER < EDITOR < ADMIN, and each includes the ones before it.
-A user gets the **highest** role that applies: from a group in the claim `GROUPS_CLAIM`, from the user (the `sub`, or
-the email), or from the default role. **A user with no role is refused for everything** but `GET /health`.
-
-**Turn it on in two steps.** First run in `audit-only` (the default) with the roles set: nothing is refused, and each
-line says `allowed: false` where `enforce` would refuse. Look at who would be refused, then set `MODE=enforce`.
-
-```bash
-export DAGSTER_ACCESS_GATE_JWT_GROUPS_CLAIM=groups
-export DAGSTER_ACCESS_GATE_ROLES_GROUPS="viewers=VIEWER,ops=LAUNCHER,data-eng=EDITOR,admins=ADMIN"
-# first: audit-only, and look at the lines with allowed=false; then:
-export DAGSTER_ACCESS_GATE_MODE=enforce
-```
-
-In `enforce`, a refusal is a `403 Forbidden` that does not say why, and nothing reaches the webserver. A request with
-several mutations is refused whole if one is not allowed. A request that cannot be read is refused for every role.
-A WebSocket needs a role when it is opened. A mutation that the table does not know needs ADMIN. The gate **does not
-start** in `enforce` if nobody could get a role, or if groups are mapped and `GROUPS_CLAIM` is not set.
-
-| Role | May do |
-|---|---|
-| VIEWER | look: the pages, read-only queries, subscriptions |
-| LAUNCHER | launch, re-execute, terminate and delete runs (also several at a time), and cancel backfills |
-| EDITOR | also: start, stop and reset schedules and sensors, launch backfills, wipe assets, report asset events, add or delete dynamic partitions, concurrency limits, reload or shut down code locations and workspaces |
-| ADMIN | also: the components (a feature that is only in Dagster+) |
-
-**Dagster+ is the authority.** The roles come from the page [User roles and permissions](https://docs.dagster.io/deployment/dagster-plus/authentication-and-access-control/rbac/user-roles-permissions) of Dagster+ and
-from the changelog of Dagster (1.8.9), applied to the permission that the code of Dagster asks for in each mutation
-(`dagster._core.workspace.permissions`). Where Dagster+ says nothing (launching a backfill, the dry runs,
-concurrency limits, reporting asset events), the role is the most restrictive that fits, and it is marked **not verified**.
-[dagster-authkit](https://github.com/maltzsama/dagster-authkit/blob/134f32959b1b5ed7dc8cf2fa82ac520ed9c55953/dagster_authkit/auth/backends/base.py) is only a second opinion.
-The table is [`mutations.json`](src/dagster_access_gate/mutations.json), and the reasons are in
-[`docs/design.md`](docs/design.md) ("Categories, and roles").
-
-**If a role looks wrong to you, please say so.** Say a launcher is refused for something that Dagster+ lets a launcher
-do. Open an issue with the name of the mutation and the role that you expected. In `audit-only` the lines with
-`allowed: false` show who would be refused, and they are the place to start.
-
 ## What it covers, and what it does not
 
 - **Covered:** every mutation, and the REST posts that report asset events, that go through the gate.
@@ -289,7 +437,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
   only JSON lines; with roles set, a viewer could not launch, a launcher could, a launcher could not reload the
   workspace and an editor could. The tests (about 1,500) include hostile input, and most rules were checked by breaking them
   on purpose and seeing a test fail.
-- **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions;
+- **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions; a node of a real cluster for the Fluentd configuration;
   a heavy load; the published image on `arm64` (it is built for it, and CI starts the `amd64` one); the Helm chart of Dagster; the role table against a real Dagster+ (the roles that it does not state).
 - **Not built yet:** the `alb` source for AWS ALB tokens, the example for Kubernetes, limits and timeouts
   for large requests.
@@ -306,7 +454,11 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] A Dockerfile, built and started in CI ([#9](https://github.com/HirofumiTsuda/dagster-access-gate/issues/9))
 - [x] An example for Docker Compose, with a real Dagster, run in CI ([`examples/compose`](examples/compose/README.md))
 - [x] A published image: GHCR, `amd64` and `arm64`, signed, from a tag (`docker-publish.yml`, with a dry run that publishes nothing)
-- [ ] An example for Kubernetes (the Helm chart of Dagster)
+- [x] The image is scanned with Trivy before a tag and every week (`image-scan.yml`)
+- [x] How to collect the lines: Fluentd configurations for Kubernetes and for the Docker log driver, checked against the real lines ([`examples/fluentd`](examples/fluentd/README.md))
+- [ ] An example for Kubernetes (the Helm chart of Dagster), with a log collector in it
+- [ ] Cognito tried with a real user pool ([#53](https://github.com/HirofumiTsuda/dagster-access-gate/issues/53))
+- [ ] An example for Amazon ECS ([#55](https://github.com/HirofumiTsuda/dagster-access-gate/issues/55))
 - [ ] Limits and timeouts for large requests
 - [x] Tests on the oldest supported and on the newest Dagster, every week (`dagster-watch.yml`), with a hash of Dagster's request reader kept for each version
 

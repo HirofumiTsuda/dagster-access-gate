@@ -52,6 +52,19 @@ jobs:
 
       - run: examples/compose/check.sh
 
+  # The Fluentd configurations of examples/fluentd carry the lines of the gate whole: a collector that drops the time of
+  # the line, or turns a log line of stderr into an audit line, is found here and not by the person who reads the log.
+  fluentd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - run: uv sync --locked --group dev
+
+      - run: examples/fluentd/check.sh
+
   lint:
     runs-on: ubuntu-latest
     steps:
