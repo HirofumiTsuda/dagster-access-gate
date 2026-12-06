@@ -161,18 +161,13 @@ jobs:
             echo "ok: the tags are exactly [${tags}]"
           fi
 
-      # Scanned by digest after the push. A finding fails the job before the signing step: on a tag, the image is
-      # then public and not signed, which is why the same scan is meant to run before a tag as well (#57).
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          # the registry of a dry run is on localhost, on http
-          TRIVY_INSECURE: ${{ env.DRY_RUN == 'true' && 'true' || 'false' }}
+      # Scanned by digest after the push, with the same action as the scan before a tag (image-scan.yml). A finding
+      # fails the job before the signing step: on a tag the image is then public and not signed.
+      - uses: ./.github/actions/scan-image
         with:
           image-ref: ${{ env.IMAGE_REF }}@${{ steps.build.outputs.digest }}
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          version: v0.76.1
+          # the registry of a dry run is on localhost, on http
+          insecure: ${{ env.DRY_RUN == 'true' && 'true' || 'false' }}
 
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         if: env.DRY_RUN != 'true'
