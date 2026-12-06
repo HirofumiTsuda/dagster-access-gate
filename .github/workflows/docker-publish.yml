@@ -1,8 +1,14 @@
 name: Docker Publish
 
 # A tag v1.2.3 builds the image for amd64 and arm64, pushes it to GHCR, scans it, signs it, and starts the
-# published image with scripts/check-image.sh. A pull request that touches the image (or this file) builds it
-# for both platforms and pushes nothing, so that a platform that cannot be built is found before a tag is.
+# published image with scripts/check-image.sh.
+#
+# Run by hand (a dry run), the same job does the same steps against a registry that lives for the length of the
+# job, with a tag made up from the version of pyproject.toml. Nothing is published and nothing is left behind,
+# so that what is new in this workflow is tried before a tag is, and not by the tag. What it does not try is
+# what a tag alone does: the login to GHCR and the signature.
+#
+# A pull request that touches the image (or this file) builds it for both platforms and pushes nothing.
 
 on:
   push:
@@ -29,12 +35,11 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build:
-    # Builds both platforms and pushes nothing. Not run for a tag: the publish job builds the same image.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    # Builds both platforms and pushes nothing. Not run for a tag or a dry run: the publish job builds the same image.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,24 +55,42 @@ jobs:
           push: false
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
       id-token: write
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+    # A registry for the dry run. It is there for a tag too, and is not used.
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
 
     steps:
-      # github.repository keeps the owner's capitals, which a registry rejects
-      # in an image reference. docker/metadata-action lowercases it itself, so
-      # only the steps that take the reference directly need this.
-      - name: Lowercase the image reference
-        run: echo "IMAGE_REF=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The tag names the version of the image, so it must be the version of the package.
+      # github.repository keeps the owner's capitals, which a registry rejects in an image reference.
+      # docker/metadata-action lowercases it itself, so only the steps that take the reference directly need this.
+      - name: The image reference, and the tag that is being published
+        id: ref
+        run: |
+          package="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "IMAGE_REF=localhost:5000/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+            echo "tag=v${package}" >> "$GITHUB_OUTPUT"
+          else
+            echo "IMAGE_REF=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The tag names the version of the image, so it must be the version of the package. A dry run takes its tag from
+      # the version, so there is nothing to compare.
       - name: The tag is the version in pyproject.toml
+        if: env.DRY_RUN != 'true'
         run: |
           package="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
           if [ "v${package}" != "${GITHUB_REF_NAME}" ]; then
@@ -78,8 +101,12 @@ jobs:
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # In a dry run the builder is a container, and it has to reach the registry of the job on localhost.
+          driver-opts: ${{ env.DRY_RUN == 'true' && 'network=host' || '' }}
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.DRY_RUN != 'true'
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -88,11 +115,15 @@ jobs:
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.IMAGE_REF }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=semver,pattern={{version}},value=${{ steps.ref.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.ref.outputs.tag }}
+            type=raw,value=latest,enable=${{ !contains(steps.ref.outputs.tag, '-') }}
+          # Not left to the action: it adds latest by itself for a stable tag, which would make the line above
+          # a repeat that nothing tests. The rule is here, and only here.
+          flavor: |
+            latest=false
 
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -105,10 +136,37 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      # Scanned by digest after the push, so a finding fails the job before
-      # the signing step: the image is public but not signed. Scanning before
-      # the push would mean building the image twice.
+      # What was pushed is what the user pulls: the tags that it was given, and both platforms.
+      - name: The tags and the platforms of what was pushed
+        env:
+          TAG: ${{ steps.ref.outputs.tag }}
+        run: |
+          version="${TAG#v}"
+          minor="${version%.*}"
+          expected="${version} ${minor}"
+          case "${TAG}" in *-*) ;; *) expected="${expected} latest";; esac
+          for t in ${expected}; do
+            docker buildx imagetools inspect "${IMAGE_REF}:${t}" > "/tmp/inspect-${t}.txt" || { echo "no tag ${t}" >&2; exit 1; }
+            for platform in linux/amd64 linux/arm64; do
+              grep -q "Platform:.*${platform}" "/tmp/inspect-${t}.txt" || { echo "tag ${t} has no ${platform}" >&2; exit 1; }
+            done
+            echo "ok: ${IMAGE_REF}:${t} has amd64 and arm64"
+          done
+          # a tag that was not meant to exist
+          if [ "${DRY_RUN}" = "true" ]; then
+            tags="$(curl -fsS "http://localhost:5000/v2/${GITHUB_REPOSITORY,,}/tags/list" | python3 -c 'import json,sys; print(" ".join(sorted(t for t in json.load(sys.stdin)["tags"] if not t.startswith("sha256-"))))')"
+            read -ra want <<< "${expected}"
+            wanted="$(printf '%s\n' "${want[@]}" | sort | tr '\n' ' ' | sed 's/ $//')"
+            [ "${tags}" = "${wanted}" ] || { echo "the tags are [${tags}], wanted [${wanted}]" >&2; exit 1; }
+            echo "ok: the tags are exactly [${tags}]"
+          fi
+
+      # Scanned by digest after the push. A finding fails the job before the signing step: on a tag, the image is
+      # then public and not signed, which is why the same scan is meant to run before a tag as well (#57).
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          # the registry of a dry run is on localhost, on http
+          TRIVY_INSECURE: ${{ env.DRY_RUN == 'true' && 'true' || 'false' }}
         with:
           image-ref: ${{ env.IMAGE_REF }}@${{ steps.build.outputs.digest }}
           severity: HIGH,CRITICAL
@@ -117,15 +175,17 @@ jobs:
           version: v0.76.1
 
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        if: env.DRY_RUN != 'true'
 
       - name: Sign the image by digest
+        if: env.DRY_RUN != 'true'
         env:
           IMAGE: ${{ env.IMAGE_REF }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
 
       # The image that was pushed, not the one that was built here: it is what a user pulls.
-      - name: Start the published image
+      - name: Start the pushed image
         env:
           IMAGE: ${{ env.IMAGE_REF }}
           DIGEST: ${{ steps.build.outputs.digest }}
