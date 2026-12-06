@@ -218,7 +218,7 @@ there, the other ways in have to be closed by a NetworkPolicy.
 | Variable | Default | |
 |---|---|---|
 | `DAGSTER_ACCESS_GATE_UPSTREAM` | (required) | the origin of the webserver |
-| `DAGSTER_ACCESS_GATE_HOST`, `..._PORT` | `0.0.0.0`, `8080` | where the gate listens |
+| `DAGSTER_ACCESS_GATE_HOST`, `..._PORT` | `0.0.0.0`, `8080` | where the gate listens. **In Kubernetes**, a Service named `dagster-access-gate` makes Kubernetes set `DAGSTER_ACCESS_GATE_PORT=tcp://...` in the pods, and the gate refuses to start: set `enableServiceLinks: false` on the pod, or name the Service otherwise |
 | `DAGSTER_ACCESS_GATE_JWT_JWKS_URL` or `..._KEY_FILE` | (one is required) | the public keys: a JWKS URL, or a JWKS or PEM file |
 | `DAGSTER_ACCESS_GATE_JWT_ISSUERS`, `..._AUDIENCES` | (required) | accepted `iss` and `aud`, separated by commas; any of them will do |
 | `DAGSTER_ACCESS_GATE_JWT_HEADER` | `Authorization` | the header with the token (a `Bearer ` prefix is taken off) |

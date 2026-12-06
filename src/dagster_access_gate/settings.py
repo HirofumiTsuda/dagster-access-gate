@@ -105,8 +105,23 @@ def _port(value: str | None) -> int:
         return int(value)
     except ValueError:
         raise SettingsError(
-            f"{PORT_VARIABLE} must be a number, got {value!r}"
+            f"{PORT_VARIABLE} must be a number, got {value!r}{_service_link_hint(value)}"
         ) from None
+
+
+def _service_link_hint(value: str) -> str:
+    """What to say when a port is a URL: Kubernetes writes one in the variable of a Service that has the name of the gate.
+
+    Kubernetes puts in each pod a variable for each Service of the namespace, named after the Service and written like a
+    link of Docker (`<SERVICE>_PORT=tcp://<ip>:<port>`). A Service called dagster-access-gate gives the very name of the port
+    setting. A person who reads only "must be a number" looks for a typo that is not there.
+    """
+    if "://" not in value:
+        return ""
+    return (
+        ". A value like this is what Kubernetes sets for a Service that is named dagster-access-gate: "
+        "set enableServiceLinks: false on the pod, or give the Service another name"
+    )
 
 
 def _yes_or_no(value: str | None) -> bool:
