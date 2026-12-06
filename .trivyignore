@@ -1,8 +1,8 @@
-# Findings of Trivy that are accepted on purpose. Nothing is accepted now.
-#
-# One line for each, with the reason and the date above it, so that it can be taken out again:
-#
-#   # 2026-12-06: not reachable, the gate does not call it (see #NN)
-#   CVE-2026-00000
-#
-# A finding that has no fix yet is not listed here: it is left out of the scan by `ignore-unfixed`.
+# 2026-12-06: THROWAWAY, to see that the list is read. These are the findings of requests 2.19.0 (a test, not a decision).
+CVE-2018-18074
+CVE-2019-11324
+CVE-2023-43804
+CVE-2025-66471
+CVE-2026-21441
+CVE-2026-44431
+CVE-2026-97689
