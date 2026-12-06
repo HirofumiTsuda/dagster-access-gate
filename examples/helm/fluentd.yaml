@@ -1,0 +1,56 @@
+# Fluentd on each node, for the audit lines of the gate. Create its configuration from the file of examples/fluentd first:
+#
+#   kubectl create configmap dagster-audit-fluentd --from-file=fluent.conf=../fluentd/kubernetes.conf
+#   kubectl apply -f fluentd.yaml
+#
+# It reads the log files that the container runtime writes on the node (/var/log/containers, which are links into
+# /var/log/pods), so it needs /var/log of the node and runs as root. The configuration keeps the standard output of the pods
+# of the gate, takes the CRI wrapper off, and writes each line as the gate wrote it.
+#
+# The output is a directory of the pod (an emptyDir), so that the example can be checked. It is gone with the pod: put an
+# output plugin of your own in the <match> block of the configuration (S3, Elasticsearch, CloudWatch Logs), and take this
+# volume away. If you already run a log agent on the nodes, you do not need this: give it the filters of kubernetes.conf.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dagster-audit-fluentd
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dagster-audit-fluentd
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dagster-audit-fluentd
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: fluentd
+          image: fluent/fluentd:v1.20.1-debian-1.3
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: config
+              mountPath: /fluentd/etc/fluent.conf
+              subPath: fluent.conf
+              readOnly: true
+            - name: varlog
+              mountPath: /var/log
+            - name: output
+              mountPath: /output
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: config
+          configMap:
+            name: dagster-audit-fluentd
+        - name: varlog
+          hostPath:
+            path: /var/log
+        - name: output
+          emptyDir: {}
