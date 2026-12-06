@@ -35,6 +35,14 @@ done
 user="$(docker inspect -f '{{.Config.User}}' "$image")"
 case "$user" in ""|0|root|0:*|root:*) fail "the image runs as root (User='$user')";; esac
 
+# pip is not in the image: the gate does not use it, and it brings libraries of its own (msgpack, urllib3) that a
+# scan of a public image reports
+# (the system python, by its path: the python that is first in the PATH belongs to the virtual environment of the gate,
+# which has no pip whatever the image does)
+if docker run --rm --entrypoint /usr/local/bin/python "$image" -m pip --version >/dev/null 2>&1; then
+  fail "pip is in the image"
+fi
+
 # A request with no token is refused, and the refusal is one JSON line on stdout.
 status="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/graphql")"
 [ "$status" = 401 ] || fail "a request with no token answered $status, not 401"
@@ -50,4 +58,4 @@ assert d["event_type"] == "unauthenticated" and d["reason"] == "no_token" and d[
 if docker run --rm --read-only -e DAGSTER_ACCESS_GATE_UPSTREAM=http://127.0.0.1:3000 "$image" >/dev/null 2>&1; then
   fail "the gate started with no identity configured"
 fi
-echo "ok: $image answers /health, runs as '$user', refuses with a JSON line, and will not start with no identity"
+echo "ok: $image answers /health, runs as '$user', has no pip, refuses with a JSON line, and will not start with no identity"

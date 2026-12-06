@@ -127,7 +127,7 @@ docker run --rm --read-only --cap-drop ALL -p 8080:8080 \
   dagster-access-gate
 ```
 
-The image is about 75 MB (Alpine, Python 3.13), runs as user 10001 with no shell, and writes nothing, so the file
+The image is about 85 MB (Alpine, Python 3.13, no pip), runs as user 10001 with no shell, and writes nothing, so the file
 system can be read-only. It has a health check (`GET /health`). The configuration is the environment variables below.
 `scripts/check-image.sh IMAGE` is what CI runs: it starts the image read-only with no capabilities and checks `/health`, the
 user, a refusal that is one JSON line on stdout, and that the gate will not start with no identity.
