@@ -160,6 +160,8 @@ As an operator, I want an image to run next to the webserver, so that I do not h
 - [x] A Dockerfile (Alpine, about 85 MB, no pip, user 10001, no shell, nothing written); the configuration is environment variables.
 - [x] An `examples/compose` with a webserver and the gate (checked in CI by `check.sh`); the webserver listens on the loopback of the
       shared network namespace only, so that it is reachable through the gate only.
+- [x] The image is published to GHCR on a tag (2026-12-06, `v0.1.0`): `amd64` and `arm64`, scanned, signed, and the pushed image started. The workflow has a dry run that
+      publishes nothing (the first release of dagster-prometheus-exporter was the first run of its workflow, and what it published was wrong).
 - [ ] An example of `dagsterWebserver.extraContainers` for the Dagster Helm chart.
 - [x] CI builds the image and starts it (the gate answers `GET /health`; `scripts/check-image.sh` also checks the user, a JSON refusal and the refusal to start with no identity). The image is what is shipped, so
       this is also what checks `pyproject.toml`, the build backend and the `dagster-access-gate` command.
