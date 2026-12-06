@@ -12,8 +12,9 @@ in the same pod or task). It does not change or patch Dagster.
 | **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; **not yet tried with a real login**; the AWS ALB format is next |
 | **Role-based access control** | Refuse a request when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | works (`enforce`); tried against a real `dagster-webserver` 1.13.31 with a mock issuer; **the roles that Dagster+ does not state are not verified** |
 
-**Status: early (0.1.0, not released).** The audit log and the login work, and were tried against a real
-`dagster-webserver` 1.13.31 with a mock identity provider. There is a Dockerfile, built and started in CI, but no published image yet. See
+**Status: early (0.1.0).** The audit log and the login work, and were tried against a real
+`dagster-webserver` 1.13.31 with a mock identity provider. The image is published (`ghcr.io/hirofumitsuda/dagster-access-gate:0.1.0`,
+signed); there is no GitHub release page and no package on PyPI yet. See
 [What is tried and what is not](#what-is-tried-and-what-is-not).
 
 ## Contents
@@ -116,15 +117,28 @@ provider with one command, and shows what each role can do and the lines it writ
 
 ### As an image
 
+The image is on GHCR, for `linux/amd64` and `linux/arm64`, with the tags `0.1.0`, `0.1` and `latest`. In production, pin the
+digest, not a tag.
+
 ```bash
-docker build -t dagster-access-gate .
 docker run --rm --read-only --cap-drop ALL -p 8080:8080 \
   -v /etc/gate/idp-public.pem:/keys/idp-public.pem:ro \
   -e DAGSTER_ACCESS_GATE_UPSTREAM=http://webserver:3000 \
   -e DAGSTER_ACCESS_GATE_JWT_KEY_FILE=/keys/idp-public.pem \
   -e DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://idp.example.com \
   -e DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster \
-  dagster-access-gate
+  ghcr.io/hirofumitsuda/dagster-access-gate:0.1.0
+```
+
+To build it yourself, `docker build -t dagster-access-gate .` and use that name in the command above.
+
+The image is signed by the workflow that built it (keyless, with [cosign](https://github.com/sigstore/cosign)). To check that
+it is the one that this repository's workflow pushed for a tag:
+
+```bash
+cosign verify ghcr.io/hirofumitsuda/dagster-access-gate:0.1.0 \
+  --certificate-identity-regexp '^https://github.com/HirofumiTsuda/dagster-access-gate/.github/workflows/docker-publish.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 The image is about 85 MB (Alpine, Python 3.13, no pip), runs as user 10001 with no shell, and writes nothing, so the file
@@ -276,8 +290,8 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
   workspace and an editor could. The tests (about 1,500) include hostile input, and most rules were checked by breaking them
   on purpose and seeing a test fail.
 - **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions;
-  a heavy load; an image; the Helm chart of Dagster; the role table against a real Dagster+ (the roles that it does not state).
-- **Not built yet:** the `alb` source for AWS ALB tokens, a published image and the example for Kubernetes, limits and timeouts
+  a heavy load; the published image on `arm64` (it is built for it, and CI starts the `amd64` one); the Helm chart of Dagster; the role table against a real Dagster+ (the roles that it does not state).
+- **Not built yet:** the `alb` source for AWS ALB tokens, the example for Kubernetes, limits and timeouts
   for large requests.
 
 ## Roadmap
@@ -291,7 +305,8 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] **Role-based access control**: refuse a request when the role of the user is not enough, with a rehearsal in `audit-only` ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34))
 - [x] A Dockerfile, built and started in CI ([#9](https://github.com/HirofumiTsuda/dagster-access-gate/issues/9))
 - [x] An example for Docker Compose, with a real Dagster, run in CI ([`examples/compose`](examples/compose/README.md))
-- [ ] An example for Kubernetes (the Helm chart of Dagster), and a published image
+- [x] A published image: GHCR, `amd64` and `arm64`, signed, from a tag (`docker-publish.yml`, with a dry run that publishes nothing)
+- [ ] An example for Kubernetes (the Helm chart of Dagster)
 - [ ] Limits and timeouts for large requests
 - [x] Tests on the oldest supported and on the newest Dagster, every week (`dagster-watch.yml`), with a hash of Dagster's request reader kept for each version
 
