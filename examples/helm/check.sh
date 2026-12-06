@@ -72,8 +72,12 @@ FLUENTD=fluent/fluentd:v1.20.1-debian-1.3
 # `kind load docker-image`: with the image store of containerd that a recent Docker has, a multi-platform image that was pulled
 # cannot be saved whole, and the load fails ("did not load" in CI, while it passed on a machine with the old store).
 node="$CLUSTER-control-plane"
-for attempt in 1 2 3; do docker exec "$node" crictl pull "$FLUENTD" >/dev/null 2>&1 && break; sleep 5; done
-docker exec "$node" crictl images 2>/dev/null | grep -q 'fluent/fluentd' || fail "the image of fluentd is not on the node"
+for attempt in 1 2 3 4 5; do
+  docker exec "$node" crictl pull "$FLUENTD" > "$WORK/crictl.out" 2>&1 && break
+  echo "crictl pull of fluentd failed (attempt $attempt of 5): $(tail -n 1 "$WORK/crictl.out" | cut -c1-200)" >&2
+  sleep $((attempt * 10))
+done
+docker exec "$node" crictl images 2>/dev/null | grep -q 'fluent/fluentd' || fail "the image of fluentd is not on the node: $(tail -n 2 "$WORK/crictl.out" | tr '\n' ' ' | cut -c1-300)"
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/private.pem"
 openssl ec -in "$WORK/private.pem" -pubout -out "$WORK/public.pem" 2>/dev/null
 kubectl create secret generic gate-keys --from-file=public.pem="$WORK/public.pem" >/dev/null
