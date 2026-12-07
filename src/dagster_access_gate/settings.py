@@ -1,3 +1,4 @@
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final
@@ -6,7 +7,11 @@ from urllib.parse import urlsplit
 from dagster_access_gate.alb_settings import AlbSettings, read_identity
 from dagster_access_gate.jwt_settings import JWT_GROUPS_CLAIM_VARIABLE, JwtSettings
 from dagster_access_gate.policy import Policy
-from dagster_access_gate.proxy_limits import MAX_RESPONSE
+from dagster_access_gate.proxy_limits import (
+    BODY_TIMEOUT,
+    MAX_REQUEST_BODY,
+    MAX_RESPONSE,
+)
 from dagster_access_gate.record import MAX_RUN_CONFIG, Mode
 from dagster_access_gate.roles import RoleMap
 from dagster_access_gate.roles_settings import (
@@ -25,6 +30,8 @@ PORT_VARIABLE: Final = "DAGSTER_ACCESS_GATE_PORT"
 RECORD_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG"
 MAX_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG"
 MAX_RESPONSE_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_RESPONSE"
+MAX_REQUEST_BODY_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_REQUEST_BODY"
+REQUEST_BODY_TIMEOUT_VARIABLE: Final = "DAGSTER_ACCESS_GATE_REQUEST_BODY_TIMEOUT"
 
 DEFAULT_HOST: Final = "0.0.0.0"
 DEFAULT_PORT: Final = 8080
@@ -42,6 +49,8 @@ class Settings:
     record_run_config: bool = True
     max_run_config: int = MAX_RUN_CONFIG
     max_response: int = MAX_RESPONSE
+    max_request_body: int = MAX_REQUEST_BODY
+    body_timeout: float = BODY_TIMEOUT
     mode: Mode = Mode.AUDIT_ONLY
     roles: RoleMap = field(default_factory=RoleMap)
 
@@ -52,6 +61,8 @@ class Settings:
             roles=self.roles,
             record_run_config=self.record_run_config,
             max_response=self.max_response,
+            max_request_body=self.max_request_body,
+            body_timeout=self.body_timeout,
         )
 
     @classmethod
@@ -76,6 +87,16 @@ class Settings:
             ),
             max_response=_positive(
                 environ.get(MAX_RESPONSE_VARIABLE), MAX_RESPONSE_VARIABLE, MAX_RESPONSE
+            ),
+            max_request_body=_positive(
+                environ.get(MAX_REQUEST_BODY_VARIABLE),
+                MAX_REQUEST_BODY_VARIABLE,
+                MAX_REQUEST_BODY,
+            ),
+            body_timeout=_seconds(
+                environ.get(REQUEST_BODY_TIMEOUT_VARIABLE),
+                REQUEST_BODY_TIMEOUT_VARIABLE,
+                BODY_TIMEOUT,
             ),
         )
 
@@ -144,6 +165,20 @@ def _positive(value: str | None, variable: str, default: int) -> int:
     if number <= 0:
         raise SettingsError(f"{variable} must be a positive number, got {value!r}")
     return number
+
+
+def _seconds(value: str | None, variable: str, default: float) -> float:
+    if value is None:
+        return default
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise SettingsError(
+            f"{variable} must be a number of seconds, more than zero, got {value!r}"
+        )
+    return seconds
 
 
 def _check_enforce(roles: RoleMap, identity: JwtSettings | AlbSettings) -> None:

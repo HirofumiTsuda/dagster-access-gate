@@ -433,3 +433,44 @@ def test_a_port_that_is_just_wrong_does_not_blame_kubernetes() -> None:
         )
 
     assert "Kubernetes" not in str(error.value)
+
+
+def test_the_limits_of_a_request_have_defaults_that_a_normal_use_does_not_reach() -> (
+    None
+):
+    settings = Settings.from_environ(jwt_of())
+
+    assert settings.max_request_body == 1_048_576
+    assert settings.body_timeout == 30.0
+
+
+def test_the_limits_of_a_request_are_settings() -> None:
+    settings = Settings.from_environ(
+        jwt_of()
+        | {
+            "DAGSTER_ACCESS_GATE_MAX_REQUEST_BODY": "2048",
+            "DAGSTER_ACCESS_GATE_REQUEST_BODY_TIMEOUT": "2.5",
+        }
+    )
+
+    assert (settings.max_request_body, settings.body_timeout) == (2048, 2.5)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "abc", "", "1.5", "nan", "inf"])
+def test_a_limit_of_the_body_that_is_not_a_positive_whole_number_is_refused(
+    value: str,
+) -> None:
+    with pytest.raises(SettingsError, match="MAX_REQUEST_BODY"):
+        Settings.from_environ(
+            jwt_of() | {"DAGSTER_ACCESS_GATE_MAX_REQUEST_BODY": value}
+        )
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "abc", "", "nan", "inf"])
+def test_a_time_for_the_body_that_is_not_a_positive_number_of_seconds_is_refused(
+    value: str,
+) -> None:
+    with pytest.raises(SettingsError, match="REQUEST_BODY_TIMEOUT"):
+        Settings.from_environ(
+            jwt_of() | {"DAGSTER_ACCESS_GATE_REQUEST_BODY_TIMEOUT": value}
+        )

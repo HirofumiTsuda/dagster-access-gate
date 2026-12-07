@@ -234,6 +234,8 @@ there, the other ways in have to be closed by a NetworkPolicy.
 | `DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG` | `true` | record the run config of a launch |
 | `DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG` | `8192` | characters of it in the line (the rest goes to `overflow` lines) |
 | `DAGSTER_ACCESS_GATE_MAX_RESPONSE` | `1048576` | the most of an answer that is read to find the run id |
+| `DAGSTER_ACCESS_GATE_MAX_REQUEST_BODY` | `1048576` | the most of a request body that is taken in (bytes). A larger one is refused with 413 and a line (`unreadable`, `body_too_large`), in `audit-only` too |
+| `DAGSTER_ACCESS_GATE_REQUEST_BODY_TIMEOUT` | `30` | seconds that a body may take to arrive; 408 and a line (`body_timeout`) after that. It does not limit the answer of the webserver, so a slow launch is not cut |
 
 ### On Kubernetes
 

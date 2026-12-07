@@ -26,6 +26,7 @@ from dagster_access_gate.identity import Identity, Rejected
 from dagster_access_gate.policy import Policy
 from dagster_access_gate.reading import Reason
 from dagster_access_gate.record import Mode
+from dagster_access_gate.request_body import take_in
 from dagster_access_gate.roles import judge, stamp
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,14 @@ def create_app(
                 audit, request, request_id, now, who.reason, mode
             )
         role = roles.role_of(who)
+        # After the identity (the line names the user, and a request with none is never read), before anything
+        # reads the body.
+        taken = await take_in(request, policy.max_request_body, policy.body_timeout)
+        if isinstance(taken, Reason):
+            return refusals.refuse_body(
+                audit, request, request_id, now, who, role, mode, taken
+            )
+        request = taken
         plan = await _plan(request, request_id, now, policy.record_run_config, who)
         if enforcing:
             verdict = judge(plan, role)

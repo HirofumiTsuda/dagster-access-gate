@@ -13,6 +13,7 @@ from dagster_access_gate.audit import AuditLog
 from dagster_access_gate.events import refusal_event
 from dagster_access_gate.identity import Identity, Rejection
 from dagster_access_gate.mutations import Role
+from dagster_access_gate.reading import Reason
 from dagster_access_gate.record import EventType, Mode
 from dagster_access_gate.roles import Verdict
 
@@ -110,3 +111,38 @@ def refuse_websocket_by_role(
             allowed=False,
         )
     )
+
+
+def refuse_body(
+    audit: AuditLog,
+    request: Request,
+    request_id: str,
+    now: datetime,
+    who: Identity,
+    role: Role | None,
+    mode: Mode,
+    reason: Reason,
+) -> Response:
+    """413 for a body that is too large, 408 for one that is too slow: a line of its own, and nothing is sent on.
+
+    The limit protects the gate, so it holds in `audit-only` too.
+    """
+    status = (
+        HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+        if reason is Reason.BODY_TOO_LARGE
+        else HTTPStatus.REQUEST_TIMEOUT
+    )
+    audit.emit(
+        refusal_event(
+            request,
+            event_type=EventType.UNREADABLE,
+            request_id=request_id,
+            status=status,
+            time=now,
+            mode=mode,
+            reason=reason.value,
+            identity=who,
+            role=role,
+        )
+    )
+    return PlainTextResponse(status.phrase, status_code=status)

@@ -61,7 +61,7 @@ name a user: a name in the record comes from a token that was verified.
 
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
-| T19 | A huge body, a deeply nested query, a slow client | slow or out of memory | the answer that is read is capped at 1 MB (`MAX_RESPONSE`), and the parsed queries are cached with a limit. **There is no limit on the size of a request body, the depth of a query, or the time of a read** (the gate waits on the webserver without a read timeout, because a launch can be slow) | unit | **open** ([#6](https://github.com/HirofumiTsuda/dagster-access-gate/issues/6)) |
+| T19 | A huge body, a deeply nested query, a slow client | slow or out of memory | a body over `MAX_REQUEST_BODY` (1 MiB) is a 413 and one that takes over `REQUEST_BODY_TIMEOUT` (30 s) to arrive is a 408, each with a line and not sent on, in `audit-only` too; the length that a request declares is believed only when it is too large, otherwise the body is counted as it comes; a query nested too deeply is `unreadable` (`too_deep`); the answer that is read is capped at 1 MB; the parsed queries are cached with a limit. **No timeout on the answer of the webserver** (a launch can be slow) and none on a WebSocket | `test_request_limits.py`, `test_analysis.py` | built, tried (a real webserver behind uvicorn: 2 MB, chunked and a trickle) |
 | T20 | An unsafe configuration (no `aud`, a wrong ARN, the two identity sources mixed) | the threats above come back | the gate does not start without keys, issuers and audiences (`jwt`) or with an ARN that is not that of an application load balancer (`alb`); `JWT_*` keys with `alb`, and `ALB_*` with `jwt`, are refused; in `enforce` it refuses a setting that would give nobody a role, or read no groups | `test_settings.py`, `test_alb_settings.py` | built for these; **open:** others that are not known yet |
 
 ### What a role allows (`enforce`)
@@ -104,5 +104,5 @@ name a user: a name in the record comes from a token that was verified.
 ## To decide
 
 1. T6: the longest life of a WebSocket (it is identified once, when it opens).
-2. T19: the limits (the size of a body, the depth of a query, a read timeout) and their values; tracked in #6.
+2. T19: whether the webserver's answer needs a time limit, and the values of the two limits (1 MiB, 30 s are guesses that a normal use does not reach).
 3. Where `exp` is in `x-amzn-oidc-data` on a real ALB (the gate reads the header and the payload and uses the earlier); it needs a real ALB (#5, #55).
