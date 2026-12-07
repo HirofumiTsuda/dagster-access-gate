@@ -26,7 +26,7 @@ def main() -> None:
             follow_redirects=False,
             trust_env=False,
         )
-        authenticator = build_authenticator(settings.jwt, keys_client)
+        authenticator = build_authenticator(settings.identity, keys_client)
     except SettingsError as error:
         sys.exit(f"dagster-access-gate: {error}")
     # access_log=False: uvicorn writes its access log to stdout, which is the audit

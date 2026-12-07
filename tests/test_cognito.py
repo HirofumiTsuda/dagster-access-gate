@@ -100,7 +100,7 @@ def settings(tmp_path: Path, pool: Pool, **changes: str) -> Settings:
 
 
 async def identify(settings: Settings, token: str) -> Identity | Rejected:
-    authenticator = build_authenticator(settings.jwt, httpx.AsyncClient())
+    authenticator = build_authenticator(settings.identity, httpx.AsyncClient())
     return await authenticator.identify(Headers({"authorization": "Bearer " + token}))
 
 
@@ -235,7 +235,7 @@ async def test_through_the_gate_a_launcher_launches_and_the_others_do_not(
     app = create_app(
         unused_url(),
         audit=NoAudit(),  # type: ignore[abstract]
-        authenticator=build_authenticator(config.jwt, httpx.AsyncClient()),
+        authenticator=build_authenticator(config.identity, httpx.AsyncClient()),
         policy=config.policy,
     )
 

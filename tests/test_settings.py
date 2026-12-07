@@ -1,5 +1,6 @@
 import pytest
 
+from dagster_access_gate.jwt_settings import JwtSettings
 from dagster_access_gate.mutations import Role
 from dagster_access_gate.settings import Settings
 from dagster_access_gate.settings_error import SettingsError
@@ -126,6 +127,12 @@ def test_a_limit_of_the_response_that_is_not_a_positive_number_is_refused(
         Settings.from_environ({**JWT, UPSTREAM: "http://x", MAX_RESPONSE: value})
 
 
+def jwt_settings(environ: dict[str, str]) -> JwtSettings:
+    identity = Settings.from_environ(environ).identity
+    assert isinstance(identity, JwtSettings)
+    return identity
+
+
 def jwt_of(**changes: str | None) -> dict[str, str]:
     env = {k: v for k, v in JWT.items()}
     for name, value in changes.items():
@@ -140,7 +147,7 @@ def jwt_of(**changes: str | None) -> dict[str, str]:
 def test_the_identity_settings_have_defaults_for_everything_but_where_the_keys_are() -> (
     None
 ):
-    jwt = Settings.from_environ(jwt_of()).jwt
+    jwt = jwt_settings(jwt_of())
 
     assert jwt.header == "Authorization"
     assert jwt.algorithms == ("ES256", "RS256")
@@ -171,7 +178,7 @@ def test_every_identity_setting_can_be_set() -> None:
         GROUPS_CLAIM="roles",
     )
 
-    jwt = Settings.from_environ(env).jwt
+    jwt = jwt_settings(env)
 
     assert jwt.jwks_url == "https://idp.example.com/keys" and jwt.key_file is None
     assert jwt.header == "X-Goog-IAP-JWT-Assertion"
@@ -232,9 +239,7 @@ def test_the_gate_refuses_a_keys_url_that_is_not_https_unless_it_is_the_loopback
 
 
 def test_a_keys_url_on_the_loopback_may_be_plain_http() -> None:
-    jwt = Settings.from_environ(
-        jwt_of(KEY_FILE=None, JWKS_URL="http://127.0.0.1:9000/keys")
-    ).jwt
+    jwt = jwt_settings(jwt_of(KEY_FILE=None, JWKS_URL="http://127.0.0.1:9000/keys"))
 
     assert jwt.jwks_url == "http://127.0.0.1:9000/keys"
 
