@@ -5,6 +5,8 @@ from typing import Final, Protocol
 import httpx
 from starlette.datastructures import Headers
 
+from dagster_access_gate.alb import AlbAuthenticator, AlbKeys
+from dagster_access_gate.alb_settings import ALB_KEYS_URL_VARIABLE, AlbSettings
 from dagster_access_gate.identity import (
     Identity,
     JwtVerifier,
@@ -54,9 +56,21 @@ class JwtAuthenticator:
 
 
 def build_authenticator(
-    settings: JwtSettings, client: httpx.AsyncClient
-) -> JwtAuthenticator:
+    settings: JwtSettings | AlbSettings, client: httpx.AsyncClient
+) -> Authenticator:
     """Make the authenticator from the settings; whatever is wrong stops the start."""
+    if isinstance(settings, AlbSettings):
+        try:
+            return AlbAuthenticator(
+                AlbKeys(settings.keys_url, client),
+                settings.arn,
+                subject_claim=settings.subject_claim,
+                email_claim=settings.email_claim,
+                groups_claim=settings.groups_claim,
+                leeway=settings.leeway,
+            )
+        except ValueError as error:
+            raise SettingsError(f"{ALB_KEYS_URL_VARIABLE}: {error}") from error
     keys: KeySource
     if settings.key_file:
         try:

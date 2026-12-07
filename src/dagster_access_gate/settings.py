@@ -3,11 +3,8 @@ from dataclasses import dataclass, field
 from typing import Final
 from urllib.parse import urlsplit
 
-from dagster_access_gate.jwt_settings import (
-    JWT_GROUPS_CLAIM_VARIABLE,
-    JwtSettings,
-    read_jwt,
-)
+from dagster_access_gate.alb_settings import AlbSettings, read_identity
+from dagster_access_gate.jwt_settings import JWT_GROUPS_CLAIM_VARIABLE, JwtSettings
 from dagster_access_gate.policy import Policy
 from dagster_access_gate.proxy_limits import MAX_RESPONSE
 from dagster_access_gate.record import MAX_RUN_CONFIG, Mode
@@ -41,7 +38,7 @@ class Settings:
     upstream: str
     host: str
     port: int
-    jwt: JwtSettings
+    identity: JwtSettings | AlbSettings
     record_run_config: bool = True
     max_run_config: int = MAX_RUN_CONFIG
     max_response: int = MAX_RESPONSE
@@ -59,16 +56,16 @@ class Settings:
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> "Settings":
-        jwt = read_jwt(environ)
+        identity = read_identity(environ)
         mode = read_mode(environ.get(MODE_VARIABLE))
         roles = read_roles(environ)
         if mode is Mode.ENFORCE:
-            _check_enforce(roles, jwt)
+            _check_enforce(roles, identity)
         return cls(
             upstream=_upstream(environ.get(UPSTREAM_VARIABLE, "")),
             host=environ.get(HOST_VARIABLE, DEFAULT_HOST),
             port=_port(environ.get(PORT_VARIABLE)),
-            jwt=jwt,
+            identity=identity,
             mode=mode,
             roles=roles,
             record_run_config=_yes_or_no(environ.get(RECORD_RUN_CONFIG_VARIABLE)),
@@ -149,7 +146,7 @@ def _positive(value: str | None, variable: str, default: int) -> int:
     return number
 
 
-def _check_enforce(roles: RoleMap, jwt: JwtSettings) -> None:
+def _check_enforce(roles: RoleMap, identity: JwtSettings | AlbSettings) -> None:
     # A gate that refuses what a user has no role for, and gives nobody a role, would refuse everything;
     # one that maps groups to roles and does not read the groups would give nobody a role either.
     if not roles.can_give_a_role():
@@ -157,7 +154,7 @@ def _check_enforce(roles: RoleMap, jwt: JwtSettings) -> None:
             f"in {Mode.ENFORCE.value} mode nobody would get a role: set {ROLES_GROUPS_VARIABLE}, "
             f"{ROLES_USERS_VARIABLE} or {DEFAULT_ROLE_VARIABLE}"
         )
-    if roles.groups and jwt.groups_claim is None:
+    if roles.groups and identity.groups_claim is None:
         raise SettingsError(
             f"{ROLES_GROUPS_VARIABLE} is set but {JWT_GROUPS_CLAIM_VARIABLE} is not: the groups are never read"
         )

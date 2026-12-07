@@ -76,11 +76,11 @@ def read_jwt(environ: Mapping[str, str]) -> JwtSettings:
             environ.get(JWT_AUDIENCES_VARIABLE), JWT_AUDIENCES_VARIABLE, required=True
         ),
         algorithms=_algorithms(environ.get(JWT_ALGORITHMS_VARIABLE)),
-        leeway=_leeway(environ.get(JWT_LEEWAY_VARIABLE)),
-        subject_claim=_claim(
+        leeway=leeway_from(environ.get(JWT_LEEWAY_VARIABLE)),
+        subject_claim=claim_from(
             environ.get(JWT_SUBJECT_CLAIM_VARIABLE), JWT_SUBJECT_CLAIM_VARIABLE, "sub"
         ),
-        email_claim=_claim(
+        email_claim=claim_from(
             environ.get(JWT_EMAIL_CLAIM_VARIABLE), JWT_EMAIL_CLAIM_VARIABLE, "email"
         ),
         groups_claim=(environ.get(JWT_GROUPS_CLAIM_VARIABLE) or None),
@@ -127,7 +127,7 @@ def _algorithms(value: str | None) -> tuple[str, ...]:
     return names
 
 
-def _leeway(value: str | None) -> float:
+def leeway_from(value: str | None) -> float:
     if value is None:
         return DEFAULT_LEEWAY
     try:
@@ -141,7 +141,7 @@ def _leeway(value: str | None) -> float:
     return seconds
 
 
-def _claim(value: str | None, variable: str, default: str) -> str:
+def claim_from(value: str | None, variable: str, default: str) -> str:
     if value is None:
         return default
     if not value.strip():

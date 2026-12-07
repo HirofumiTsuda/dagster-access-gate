@@ -21,7 +21,7 @@ have (SSO, OIDC): any login that puts a signed JWT in a header.
 | | What you get | State |
 |---|---|---|
 | **Audit log** | One JSON line for each mutation: who, what, on which job, run, schedule or asset, with what config, and how it ended, including the id of the run that a launch made. You can search it with DuckDB or Athena. | works |
-| **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; **not yet tried with a real login**; the AWS ALB format is next |
+| **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; **not yet tried with a real login**; the AWS ALB source is built from the documentation, not tried on a real ALB |
 | **Role-based access control** | Refuse a request when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | works (`enforce`); tried against a real `dagster-webserver` 1.13.31 with a mock issuer; **the roles that Dagster+ does not state are not verified** |
 
 **Status: early (0.1.0).** The audit log and the login work, and were tried against a real
@@ -219,12 +219,15 @@ there, the other ways in have to be closed by a NetworkPolicy.
 |---|---|---|
 | `DAGSTER_ACCESS_GATE_UPSTREAM` | (required) | the origin of the webserver |
 | `DAGSTER_ACCESS_GATE_HOST`, `..._PORT` | `0.0.0.0`, `8080` | where the gate listens. **In Kubernetes**, a Service named `dagster-access-gate` makes Kubernetes set `DAGSTER_ACCESS_GATE_PORT=tcp://...` in the pods, and the gate refuses to start: set `enableServiceLinks: false` on the pod, or name the Service otherwise |
+| `DAGSTER_ACCESS_GATE_IDENTITY` | `jwt` | where the user comes from: `jwt` (a header with a JWT) or `alb` (an AWS ALB, see below) |
 | `DAGSTER_ACCESS_GATE_JWT_JWKS_URL` or `..._KEY_FILE` | (one is required) | the public keys: a JWKS URL, or a JWKS or PEM file |
 | `DAGSTER_ACCESS_GATE_JWT_ISSUERS`, `..._AUDIENCES` | (required) | accepted `iss` and `aud`, separated by commas; any of them will do |
 | `DAGSTER_ACCESS_GATE_JWT_HEADER` | `Authorization` | the header with the token (a `Bearer ` prefix is taken off) |
 | `DAGSTER_ACCESS_GATE_JWT_ALGORITHMS` | `ES256,RS256` | only ES/RS/PS algorithms are allowed |
 | `DAGSTER_ACCESS_GATE_JWT_LEEWAY` | `30` | seconds of clock difference that are accepted |
-| `DAGSTER_ACCESS_GATE_JWT_SUBJECT_CLAIM`, `..._EMAIL_CLAIM`, `..._GROUPS_CLAIM` | `sub`, `email`, (none) | the names of the claims |
+| `DAGSTER_ACCESS_GATE_JWT_SUBJECT_CLAIM`, `..._EMAIL_CLAIM`, `..._GROUPS_CLAIM` | `sub`, `email`, (none) | the names of the claims (the `alb` source reads these too) |
+| `DAGSTER_ACCESS_GATE_ALB_ARN` | (required with `alb`) | the ARN of the load balancer |
+| `DAGSTER_ACCESS_GATE_ALB_KEYS_URL` | the keys of the region of the ARN | only to point at a test endpoint; https, or http on the loopback |
 | `DAGSTER_ACCESS_GATE_MODE` | `audit-only` | `enforce` refuses what the role does not allow; `audit-only` only records what it would refuse |
 | `DAGSTER_ACCESS_GATE_ROLES_GROUPS`, `..._ROLES_USERS` | (none) | `name=ROLE,name=ROLE`: a role for a group, or for a user (the `sub`, or the email in any case) |
 | `DAGSTER_ACCESS_GATE_DEFAULT_ROLE` | (none) | the role of everybody who is identified |
@@ -239,11 +242,23 @@ pod of the webserver, with Fluentd on the nodes to collect the lines. **Read it 
 told otherwise, so a NetworkPolicy is what keeps the gate the only way in, and a Service named like the gate breaks it unless `enableServiceLinks` is off. Both forms are
 checked on kind in CI.
 
+### Behind an AWS ALB
+
+An ALB with `authenticate-oidc` or `authenticate-cognito` signs the claims of the user into `x-amzn-oidc-data`. Set `DAGSTER_ACCESS_GATE_IDENTITY=alb` and
+`DAGSTER_ACCESS_GATE_ALB_ARN` (the ARN of the load balancer). The gate checks the signature (ES256) with the key that the region of the ARN serves for the `kid`, and that the
+`signer` of the token **is that ARN**, so that a token of any other load balancer is refused before a key is fetched. The `kid` is checked to be the shape of a UUID
+before it makes a URL. The `JWT_JWKS_URL`, `..._KEY_FILE`, `..._ISSUERS`, `..._AUDIENCES`, `..._ALGORITHMS` and `..._HEADER` settings are refused with `alb`, so that none looks
+in force when it is not. The unsigned `x-amzn-oidc-accesstoken` and `x-amzn-oidc-identity` are never used and are not passed on. GovCloud and China regions are not supported.
+
+**Not tried on a real ALB.** The format is from the AWS documentation and the tests sign tokens in that form, with the padding; AWS Emulator does not forward the header,
+so it could not be tried there. One thing is open: the documentation puts `exp` in the header of the token and some implementations read it from the payload, so the gate
+reads both, requires one, and uses the earlier ([#5](https://github.com/HirofumiTsuda/dagster-access-gate/issues/5)). Close the other way in: the security group of the target
+should accept the load balancer only.
+
 ### With Amazon Cognito
 
 Use the **ID token** of a user pool with the `jwt` source. Something in front of the gate has to send it in a header
-(a browser sends no token); a login proxy such as oauth2-proxy can be set to, which has not been tried here. Cognito on an ALB (`authenticate-cognito`) needs the `alb`
-source, which is not built yet.
+(a browser sends no token); a login proxy such as oauth2-proxy can be set to, which has not been tried here. Cognito on an ALB (`authenticate-cognito`) is the `alb` source above.
 
 ```bash
 export DAGSTER_ACCESS_GATE_JWT_JWKS_URL=https://cognito-idp.<region>.amazonaws.com/<user-pool-id>/.well-known/jwks.json
@@ -449,8 +464,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
   on purpose and seeing a test fail.
 - **Not tried:** a real identity provider (a mock one signs the tokens in the tests); other Dagster versions; a cluster that is not kind (the Kubernetes example runs on kind and its network plugin, kindnet; **EKS has not been tried**);
   a heavy load; the published image on `arm64` (it is built for it, and CI starts the `amd64` one); the role table against a real Dagster+ (the roles that it does not state).
-- **Not built yet:** the `alb` source for AWS ALB tokens, limits and timeouts
-  for large requests.
+- **Not built yet:** limits and timeouts for large requests.
 
 ## Roadmap
 
@@ -459,7 +473,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] One audit line for each mutation, with what it acted on and the config of a launch, and nothing lost to a cut
 - [x] How it ended, and the id of the run that a launch made
 - [x] The user from a JWT, and a request with no verified identity is refused
-- [ ] The user from an AWS ALB token
+- [x] The user from an AWS ALB token (`alb`; not tried on a real ALB)
 - [x] **Role-based access control**: refuse a request when the role of the user is not enough, with a rehearsal in `audit-only` ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34))
 - [x] A Dockerfile, built and started in CI ([#9](https://github.com/HirofumiTsuda/dagster-access-gate/issues/9))
 - [x] An example for Docker Compose, with a real Dagster, run in CI ([`examples/compose`](examples/compose/README.md))

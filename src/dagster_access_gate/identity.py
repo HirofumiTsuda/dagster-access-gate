@@ -41,6 +41,7 @@ class Rejection(StrEnum):
     WRONG_AUDIENCE = "wrong_audience"
     MISSING_CLAIM = "missing_claim"
     NO_SUBJECT = "no_subject"
+    WRONG_SIGNER = "wrong_signer"
 
 
 @dataclass(frozen=True)
@@ -286,18 +287,30 @@ class JwtVerifier:
         return self._identity(payload)
 
     def _identity(self, payload: dict[str, Any]) -> Identity | Rejected:
-        subject = payload.get(self._subject_claim)
-        if not isinstance(subject, str) or not subject:
-            return Rejected(Rejection.NO_SUBJECT)
-        email = payload.get(self._email_claim)
-        groups = payload.get(self._groups_claim) if self._groups_claim else None
-        return Identity(
-            subject,
-            email if isinstance(email, str) and email else None,
-            tuple(groups)
-            if isinstance(groups, list) and all(isinstance(g, str) for g in groups)
-            else (),
+        return identity_from(
+            payload, self._subject_claim, self._email_claim, self._groups_claim
         )
+
+
+def identity_from(
+    payload: dict[str, Any],
+    subject_claim: str,
+    email_claim: str,
+    groups_claim: str | None,
+) -> Identity | Rejected:
+    """Who a payload that has been verified names."""
+    subject = payload.get(subject_claim)
+    if not isinstance(subject, str) or not subject:
+        return Rejected(Rejection.NO_SUBJECT)
+    email = payload.get(email_claim)
+    groups = payload.get(groups_claim) if groups_claim else None
+    return Identity(
+        subject,
+        email if isinstance(email, str) and email else None,
+        tuple(groups)
+        if isinstance(groups, list) and all(isinstance(g, str) for g in groups)
+        else (),
+    )
 
 
 def _rejection_for(error: jwt.PyJWTError) -> Rejection:
