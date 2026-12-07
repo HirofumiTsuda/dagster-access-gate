@@ -34,6 +34,8 @@ class Reason(StrEnum):
     TOO_DEEP = "too_deep"
     NON_ASCII_TARGET = "non_ascii_target"
     INTERNAL_ERROR = "internal_error"
+    BODY_TOO_LARGE = "body_too_large"
+    BODY_TIMEOUT = "body_timeout"
 
 
 @dataclass(frozen=True)

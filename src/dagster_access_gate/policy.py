@@ -1,6 +1,10 @@
 from dataclasses import dataclass, field
 
-from dagster_access_gate.proxy_limits import MAX_RESPONSE
+from dagster_access_gate.proxy_limits import (
+    BODY_TIMEOUT,
+    MAX_REQUEST_BODY,
+    MAX_RESPONSE,
+)
 from dagster_access_gate.record import Mode
 from dagster_access_gate.roles import RoleMap
 
@@ -19,3 +23,6 @@ class Policy:
     record_run_config: bool = True
     # The most of an answer that is read, to find what a mutation made.
     max_response: int = MAX_RESPONSE
+    # The most of a request body that is taken in, and the seconds that it may take to arrive.
+    max_request_body: int = MAX_REQUEST_BODY
+    body_timeout: float = BODY_TIMEOUT
