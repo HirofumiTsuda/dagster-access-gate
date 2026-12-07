@@ -45,7 +45,7 @@ echo "ok: from another container, the gate answers on 8080 and nothing answers o
 gate_id="$(docker compose ps -q gate)"
 [ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$gate_id")" = true ] || fail "the gate has a writable file system"
 [ "$(docker inspect -f '{{.HostConfig.CapDrop}}' "$gate_id")" = "[ALL]" ] || fail "the gate keeps capabilities"
-docker inspect -f '{{.HostConfig.SecurityOpt}}' "$gate_id" | grep -q no-new-privileges || fail "the gate can gain privileges"
+[[ "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' "$gate_id")" == *no-new-privileges* ]] || fail "the gate can gain privileges"
 [ "$(docker exec "$gate_id" id -u)" != 0 ] || fail "the gate runs as root"
 echo "ok: the gate is read-only, has no capabilities and no new privileges, and does not run as root"
 
