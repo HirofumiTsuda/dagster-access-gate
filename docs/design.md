@@ -39,7 +39,7 @@ What the webserver accepts, read in `dagster_webserver/webserver.py` (main, 2026
 | Route | What | Audited |
 |---|---|---|
 | `POST /graphql` | any mutation | yes, by the name of each mutation |
-| `GET /graphql` | the query string is executed; **open:** whether a mutation sent so is run | yes, the same way |
+| `GET /graphql` | the query string is executed; **a mutation sent so is run** (tried 2026-12-07 on 1.13.31) | yes, the same way |
 | `POST /report_asset_materialization/{asset_key}`, `/report_asset_check/{asset_key}`, `/report_asset_observation/{asset_key}` | an asset event reported from outside | yes: path, asset key, outcome |
 | `GET /download_debug/{run_id}`, `/logs/{path}`, `/notebook`, `/dagit/notebook` | downloads (a debug file holds the event log of a run, which can be sensitive) | **open:** an option, `download` events |
 | `WebSocket /graphql` | subscriptions (read only; see below) | the connection, not the frames |
@@ -209,7 +209,7 @@ and app roles are the better source for roles (**unverified** that they have no 
   `POST /graphql?query=mutation{…}` with `Content-Type: text/plain`. So the gate applies the same
   decision, with the same substring match, and reads with the classes that the server uses (Starlette's
   `Request`, `QueryParams`, `request.json()`): which of several `query` parameters wins, and duplicate
-  keys in JSON, then agree by construction. **open:** whether the server runs a mutation sent by `GET`.
+  keys in JSON, then agree by construction. **A mutation sent by `GET` is run** (tried 2026-12-07 on 1.13.31, and the source has no check), so the gate treats it as any other.
 - The server does not accept a batch (a list is an error: it calls `.get` on it).
 - What cannot be read (a syntax error, a spread of an undefined fragment, an `operationName` that is not in
   the document, a body that is not a GraphQL request, a query nested too deep): in `audit-only` it is

@@ -1,13 +1,14 @@
 # Threat model: dagster-access-gate
 
-Status: written on 2026-12-01 from `design.md`, before the code, and cut down to **what the gate itself can stop**. Most of it is
-built now. The last column was brought up to date for some rows when they were built ("built"), **not for all of them**: a row that
-says "design" can be built, and `design.md` says what is. **open** = not decided. **unverified** = believed, not tried.
+Status: written on 2026-12-01 from `design.md`, before the code, and cut down to **what the gate itself can stop**; brought up to date
+on 2026-12-07 against the code and the tests. **built** = in the code, with the test named in the row. **tried** = also run against a
+real `dagster-webserver` 1.13.31. **open** = not decided or not built. **unverified** = believed, not tried. Nothing here has been tried
+against a real identity provider or a real ALB.
 
 ## What is protected
 
 1. The **record** of who ran what is correct and has no hole in it (the first purpose).
-2. In `enforce`: a user cannot run a mutation that their role does not allow.
+2. In `enforce`: a user cannot run a mutation that their role does not allow (T21 to T23).
 3. The record does not hold what Dagster does not already hold: `variables` are never logged as they are. The run
    config of a launch and an error message **are** recorded (decided 2026-12-03), because Dagster keeps and shows
    them too; keeping a secret out of them is a matter of operation.
@@ -19,7 +20,6 @@ script that does it by accident). The login (ALB, proxy) and the IdP are trusted
 
 ## Threats the gate handles
 
-Status: **design** = decided in `design.md`; **open** = to decide.
 
 ### Who the user is
 
@@ -28,41 +28,49 @@ name a user: a name in the record comes from a token that was verified.
 
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
-| T1 | A forged or altered identity token | another person's name in the record | signature check; `alg` from an allow list (`none` and HS* refused); `iss`, `aud`, `exp` (small leeway) | unit, one token per fault; through a real webserver | design (built 2026-12-03) |
-| T2 | `alb`: a token of another load balancer or environment | the same | `signer` must be the configured ARN | unit | design |
-| T3 | `alb`: the `kid` of the header builds the URL of the public key | a crafted `kid` can steer the request | `kid` must match the UUID shape; the host is fixed to the region's endpoint; no redirect | unit: `../`, `@`, long, empty | open |
-| T4 | Unknown `kid` on every request | load on the key endpoint | cache by `kid`, rate-limited refresh, negative cache | unit | design |
-| T5 | No identity | an action that cannot be attributed | 401, always (no option); only `/health` is open; the refusal is recorded without a name; nothing of the request is read or passed on | unit; through a real webserver | design (built 2026-12-03) |
-| T6 | A token or a WebSocket outlives its time | actions after the end of a session | `exp` checked on every HTTP request (built 2026-12-03); a longest life for a WebSocket | integration | open (the WebSocket) |
+| T1 | A forged or altered identity token | another person's name in the record | signature check; `alg` from an allow list (`none` and HS* refused); `iss`, `aud`, `exp` (small leeway) | unit, one token per fault (`test_identity.py`); through a real webserver with a mock IdP | built, tried (mock IdP only) |
+| T2 | `alb`: a token of another load balancer or environment | the same | `signer` must be the configured ARN, and is checked before the key is fetched | `test_alb.py` | built (2026-12-07), not tried on a real ALB |
+| T3 | `alb`: the `kid` of the header builds the URL of the public key | a crafted `kid` can steer the request | `kid` must match the UUID shape (checked before anything is fetched); the host is fixed to the region's endpoint; no redirect; the answer is capped and must be a P-256 PEM | `test_alb.py`: `../`, `@`, `?`, `#`, a newline, a full-width digit, long, empty, not text | built (2026-12-07) |
+| T4 | Unknown `kid` on every request | load on the key endpoint | `jwt`: keys cached by `kid`, a refresh at most once in 30 s. `alb`: cached by `kid` for 1 h (kept when a refresh fails), an unknown `kid` is not asked again for 30 s, at most 10 fetches a minute, the caches are bounded | `test_identity.py`, `test_alb.py` | built |
+| T5 | No identity | an action that cannot be attributed | 401, always (no option); only `/health` is open; the refusal is recorded without a name; nothing of the request is read or passed on | unit; through a real webserver | built, tried |
+| T6 | A token or a WebSocket outlives its time | actions after the end of a session | `exp` is checked on every HTTP request; a WebSocket is identified (and, in `enforce`, needs `VIEWER`) when it is opened and **not again**: it has no longest life | integration | built for HTTP; **open** for the WebSocket |
 
 ### How a request is read
 
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
-| T7 | `POST /graphql?query=…` with `Content-Type: text/plain` and a harmless JSON body | the mutation is not seen (**tried on Dagster: it is run**) | read where the server reads: same decision tree, same substring match, same Starlette classes | the **oracle** (Dagster's own `graphql_http_endpoint`) on a corpus; any difference fails | design |
-| T8 | Repeated `query` parameters or JSON keys; `GET`; a list | the gate reads one thing, the server another | same classes; a list is refused; **open:** does the server run a mutation sent by `GET` | oracle corpus | design / open |
-| T9 | The mutation hides behind an alias, a fragment, an inline fragment, a second operation | not seen, or the wrong one counted | the AST is walked; `operationName` selects; with no name every operation counts | unit | design (sketched, unrun) |
-| T10 | A different `graphql-core` than the server's | the same | pinned to the range Dagster needs; CI installs the newest Dagster and fails on a conflict | CI | design |
-| T11 | A query that cannot be read | `audit-only`: passed and recorded `unreadable`; `enforce`: refused | the rule in `design.md` | unit | design |
-| T12 | A mutation over the WebSocket | not run on Dagster 1.13.31 (tried) | rests on graphql-core; watched by a test on every supported version | integration | design |
-| T13 | The REST posts `/report_asset_*` | an action that is not GraphQL | audited by route and asset key | integration | design |
-| T14 | A new Dagster changes how a request is read, or adds a mutation | a hole appears silently | hash of `graphql_http_endpoint` per version; the table-completeness test; on a schedule | CI | design |
+| T7 | `POST /graphql?query=…` with `Content-Type: text/plain` and a harmless JSON body | the mutation is not seen (**tried on Dagster: it is run**) | read where the server reads: same decision tree, same substring match, same Starlette classes | the **oracle** (Dagster's own `graphql_http_endpoint`) on a corpus; any difference fails (`test_reading_matches_dagster.py`) | built, tried |
+| T8 | Repeated `query` parameters or JSON keys; `GET`; a list | the gate reads one thing, the server another | same classes; a list is refused. **A mutation sent by `GET` is run by the webserver** (tried 2026-12-07 on 1.13.31: `terminateRun` by `GET` and by `POST` gave the same answer; the source has no check), so the gate treats it as any mutation | the oracle corpus has `GET` cases; `test_enforce_bypasses.py` | built, tried |
+| T9 | The mutation hides behind an alias, a fragment, an inline fragment, a second operation | not seen, or the wrong one counted | the AST is walked; `operationName` selects; with no name every operation counts | `test_analysis.py` | built |
+| T10 | A different `graphql-core` than the server's | the same | the range that Dagster needs; `dagster-watch.yml` runs the tests weekly on the oldest supported and the newest Dagster | CI | built |
+| T11 | A query that cannot be read | `audit-only`: passed and recorded `unreadable`; `enforce`: refused, with one refusal line | the rule in `design.md` | `test_roles.py`, `test_gate_enforce.py` | built |
+| T12 | A mutation over the WebSocket | not run on Dagster 1.13.31 (tried); the webserver speaks legacy `graphql-ws` only | rests on graphql-core; the connection needs an identity and, in `enforce`, `VIEWER` | `test_gate_enforce.py` (the connection); the weekly run on the oldest and the newest Dagster | tried on 1.13.31 only |
+| T13 | The REST posts `/report_asset_*` | an action that is not GraphQL | audited by route and asset key (`events.py`) | `test_audit_events.py` | built |
+| T14 | A new Dagster changes how a request is read, or adds a mutation | a hole appears silently | hash of `graphql_http_endpoint` per version (`dagster_endpoint_hashes.json`); the table-completeness test; weekly; a mutation that is not in the table needs `ADMIN` | CI | built |
 
 ### What the record says
 
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
-| T15 | **Log injection:** a user's text holds a newline, a quote, a fake field | a **forged line** | every line is built with a JSON serializer, never by concatenation; ASCII only; long values are cut and **the whole value is kept in `overflow` lines**; a line is bounded by its written length | unit: hostile strings | design (built, 2026-12-03) |
-| T16 | The response is not read (compression, streaming, too large) | no run id in the line | `Accept-Encoding: identity` upstream; limit 1 MB; recorded as `response_too_large` / `unreadable`; time and request id still allow a join by hand | unit, integration | design (built 2026-12-03; tried on 1.13.31) |
-| T17 | The run id is taken from the wrong place (alias, two mutations, a partial failure) | a person is tied to the wrong run | results are looked up by the alias the query used; an error with a path belongs to the mutation it names | unit | design (built 2026-12-03) |
-| T18 | A secret in the record (`variables`, the run config, an error message) | the secret is kept as long as the log | `variables` and bodies are never logged as they are (only the listed targets, `detail` and the run config of a launch). The run config and the error message **are** kept whole: Dagster stores the run config in its database and shows it, so not writing a password in it is a matter of operation (README: one line, and `record_run_config` turns the run config off) | unit | design (decided 2026-12-03) |
+| T15 | **Log injection:** a user's text holds a newline, a quote, a fake field | a **forged line** | every line is built with a JSON serializer, never by concatenation; ASCII only; long values are cut and **the whole value is kept in `overflow` lines**; a line is bounded by its written length | unit: hostile strings | built, tried |
+| T16 | The response is not read (compression, streaming, too large) | no run id in the line | `Accept-Encoding: identity` upstream; limit 1 MB; recorded as `response_too_large` / `unreadable`; time and request id still allow a join by hand | unit, integration | built, tried |
+| T17 | The run id is taken from the wrong place (alias, two mutations, a partial failure) | a person is tied to the wrong run | results are looked up by the alias the query used; an error with a path belongs to the mutation it names | unit | built |
+| T18 | A secret in the record (`variables`, the run config, an error message) | the secret is kept as long as the log | `variables` and bodies are never logged as they are (only the listed targets, `detail` and the run config of a launch). The run config and the error message **are** kept whole: Dagster stores the run config in its database and shows it, so not writing a password in it is a matter of operation (README: one line, and `record_run_config` turns the run config off) | unit | built (decided 2026-12-03) |
 
 ### The gate itself
 
 | # | Path | Effect | What stops it | Test | Status |
 |---|---|---|---|---|---|
-| T19 | A huge body, a deeply nested query, many different queries, a slow client | slow or out of memory | limits on the size, the depth, the cache; timeouts | unit, load | open (the values) |
-| T20 | An unsafe configuration (no `aud`, a wrong ARN) | the threats above come back | the gate refuses to start with an unsafe combination | unit | open |
+| T19 | A huge body, a deeply nested query, a slow client | slow or out of memory | the answer that is read is capped at 1 MB (`MAX_RESPONSE`), and the parsed queries are cached with a limit. **There is no limit on the size of a request body, the depth of a query, or the time of a read** (the gate waits on the webserver without a read timeout, because a launch can be slow) | unit | **open** ([#6](https://github.com/HirofumiTsuda/dagster-access-gate/issues/6)) |
+| T20 | An unsafe configuration (no `aud`, a wrong ARN, the two identity sources mixed) | the threats above come back | the gate does not start without keys, issuers and audiences (`jwt`) or with an ARN that is not that of an application load balancer (`alb`); `JWT_*` keys with `alb`, and `ALB_*` with `jwt`, are refused; in `enforce` it refuses a setting that would give nobody a role, or read no groups | `test_settings.py`, `test_alb_settings.py` | built for these; **open:** others that are not known yet |
+
+### What a role allows (`enforce`)
+
+| # | Path | Effect | What stops it | Test | Status |
+|---|---|---|---|---|---|
+| T21 | A mutation is sent in a way that the table does not expect (an alias, a fragment, `GET`, `text/plain` with the query in the URL, a second operation) | a user runs what their role does not allow | every mutation of the table, sent four ways, for every role: a refusal (403, a `refused` line, no outcome) unless the role is enough | `test_enforce_bypasses.py`, `test_gate_enforce.py`, `test_refusal_lines.py` | built, tried |
+| T22 | A role the user should not have | more than was meant | the highest role of the groups, the users and the default; the groups claim must be a list of strings; a change of group takes effect with the next token, a change of settings with a restart | `test_roles.py` | built; **the roles that Dagster+ does not state are unverified** |
+| T23 | A mutation that the table does not list (a new Dagster) | a new action with no role | it needs `ADMIN`; the table-completeness test fails in CI when the installed Dagster has one that is not listed | `test_mutations_table.py` | built |
 
 ## Not the gate's job (the README says it, nothing more)
 
@@ -95,8 +103,6 @@ name a user: a name in the record comes from a token that was verified.
 
 ## To decide
 
-1. T3: the check of `kid`.
-2. T6: the longest life of a WebSocket; `exp` on every HTTP request.
-3. T8: does the server run a mutation sent by `GET` (to be tried before anything depends on it).
-4. T19: the limits (the values of the size of a body, the depth, the cache).
-5. T20: which configurations the gate refuses to start with.
+1. T6: the longest life of a WebSocket (it is identified once, when it opens).
+2. T19: the limits (the size of a body, the depth of a query, a read timeout) and their values; tracked in #6.
+3. Where `exp` is in `x-amzn-oidc-data` on a real ALB (the gate reads the header and the payload and uses the earlier); it needs a real ALB (#5, #55).
