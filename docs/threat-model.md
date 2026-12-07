@@ -8,7 +8,7 @@ against a real identity provider or a real ALB.
 ## What is protected
 
 1. The **record** of who ran what is correct and has no hole in it (the first purpose).
-2. In `enforce`: a user cannot run a mutation that their role does not allow (T21 to T23).
+2. In `enforce`: a user cannot run a mutation that their role does not allow (T21 to T24).
 3. The record does not hold what Dagster does not already hold: `variables` are never logged as they are. The run
    config of a launch and an error message **are** recorded (decided 2026-12-03), because Dagster keeps and shows
    them too; keeping a secret out of them is a matter of operation.
@@ -71,6 +71,7 @@ name a user: a name in the record comes from a token that was verified.
 | T21 | A mutation is sent in a way that the table does not expect (an alias, a fragment, `GET`, `text/plain` with the query in the URL, a second operation) | a user runs what their role does not allow | every mutation of the table, sent four ways, for every role: a refusal (403, a `refused` line, no outcome) unless the role is enough | `test_enforce_bypasses.py`, `test_gate_enforce.py`, `test_refusal_lines.py` | built, tried |
 | T22 | A role the user should not have | more than was meant | the highest role of the groups, the users and the default; the groups claim must be a list of strings; a change of group takes effect with the next token, a change of settings with a restart | `test_roles.py` | built; **the roles that Dagster+ does not state are unverified** |
 | T23 | A mutation that the table does not list (a new Dagster) | a new action with no role | it needs `ADMIN`; the table-completeness test fails in CI when the installed Dagster has one that is not listed | `test_mutations_table.py` | built |
+| T24 | A page on another site makes the browser of a logged-in user send a mutation with no preflight (`GET`, or a `POST` of `text/plain`, a form or none), with the cookies of the login in front of the gate | the user runs a mutation that they did not mean to | in `enforce`, a mutation is refused unless it is a `POST` whose type is exactly `application/json` or `application/graphql` (405 for `GET`, 415 otherwise, a line for each mutation); the type is compared whole, because Dagster searches the header for the words and a browser does not; `ALLOW_SIMPLE_MUTATIONS=true` turns it off | `test_simple_requests.py`; the Compose check against a real Dagster | built, tried. **Not covered:** the REST posts, and a check of `Origin` / `Sec-Fetch-Site` |
 
 ## Not the gate's job (the README says it, nothing more)
 

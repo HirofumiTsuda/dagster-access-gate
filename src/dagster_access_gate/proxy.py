@@ -24,8 +24,9 @@ from dagster_access_gate.events import (
 )
 from dagster_access_gate.identity import Identity, Rejected
 from dagster_access_gate.policy import Policy
+from dagster_access_gate.preflight import needs_a_preflight
 from dagster_access_gate.reading import Reason
-from dagster_access_gate.record import Mode
+from dagster_access_gate.record import EventType, Mode
 from dagster_access_gate.request_body import take_in
 from dagster_access_gate.roles import judge, stamp
 
@@ -75,6 +76,13 @@ def create_app(
             )
         request = taken
         plan = await _plan(request, request_id, now, policy.record_run_config, who)
+        if enforcing and not policy.allow_simple_mutations:
+            mutations = [e for e in plan.events if e.event_type is EventType.MUTATION]
+            if mutations and not needs_a_preflight(request):
+                # Before the role is asked: it is the way that the request was sent that is wrong.
+                return refusals.refuse_simple_request(
+                    audit, request, request_id, now, who, role, mode, mutations
+                )
         if enforcing:
             verdict = judge(plan, role)
             if not verdict.allowed:

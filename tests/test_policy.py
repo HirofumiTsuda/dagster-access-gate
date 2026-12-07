@@ -22,6 +22,7 @@ def environ() -> dict[str, str]:
         PREFIX + "DEFAULT_ROLE": "VIEWER",
         PREFIX + "RECORD_RUN_CONFIG": "false",
         PREFIX + "MAX_RESPONSE": "1234",
+        PREFIX + "ALLOW_SIMPLE_MUTATIONS": "true",
         PREFIX + "MAX_REQUEST_BODY": "4321",
         PREFIX + "REQUEST_BODY_TIMEOUT": "7.5",
     }
@@ -40,6 +41,7 @@ def test_the_policy_of_the_settings_holds_every_field_of_a_policy() -> None:
         roles=RoleMap(groups={"admins": Role.ADMIN}, default=Role.VIEWER),
         record_run_config=False,
         max_response=1234,
+        allow_simple_mutations=True,
         max_request_body=4321,
         body_timeout=7.5,
     )

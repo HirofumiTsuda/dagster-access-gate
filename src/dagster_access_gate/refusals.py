@@ -14,7 +14,7 @@ from dagster_access_gate.events import refusal_event
 from dagster_access_gate.identity import Identity, Rejection
 from dagster_access_gate.mutations import Role
 from dagster_access_gate.reading import Reason
-from dagster_access_gate.record import EventType, Mode
+from dagster_access_gate.record import AuditEvent, EventType, Mode
 from dagster_access_gate.roles import Verdict
 
 
@@ -146,3 +146,36 @@ def refuse_body(
         )
     )
     return PlainTextResponse(status.phrase, status_code=status)
+
+
+def refuse_simple_request(
+    audit: AuditLog,
+    request: Request,
+    request_id: str,
+    now: datetime,
+    who: Identity,
+    role: Role | None,
+    mode: Mode,
+    mutations: list[AuditEvent],
+) -> Response:
+    """405 for a mutation sent by GET, 415 for one sent in a type that a browser sends with no preflight; a line for each mutation."""
+    get = request.method == "GET"
+    status = HTTPStatus.METHOD_NOT_ALLOWED if get else HTTPStatus.UNSUPPORTED_MEDIA_TYPE
+    for event in mutations:
+        audit.emit(
+            refusal_event(
+                request,
+                event_type=EventType.REFUSED,
+                request_id=request_id,
+                status=status,
+                time=now,
+                mode=mode,
+                reason=Reason.SIMPLE_REQUEST.value,
+                identity=who,
+                role=role,
+                allowed=False,
+                of=event,
+            )
+        )
+    headers = {"Allow": "POST"} if get else None
+    return PlainTextResponse(status.phrase, status_code=status, headers=headers)

@@ -26,3 +26,5 @@ class Policy:
     # The most of a request body that is taken in, and the seconds that it may take to arrive.
     max_request_body: int = MAX_REQUEST_BODY
     body_timeout: float = BODY_TIMEOUT
+    # Whether a mutation that a browser can send with no preflight (a GET, a POST that is not JSON) is let through in enforce.
+    allow_simple_mutations: bool = False

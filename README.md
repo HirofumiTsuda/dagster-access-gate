@@ -234,6 +234,7 @@ there, the other ways in have to be closed by a NetworkPolicy.
 | `DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG` | `true` | record the run config of a launch |
 | `DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG` | `8192` | characters of it in the line (the rest goes to `overflow` lines) |
 | `DAGSTER_ACCESS_GATE_MAX_RESPONSE` | `1048576` | the most of an answer that is read to find the run id |
+| `DAGSTER_ACCESS_GATE_ALLOW_SIMPLE_MUTATIONS` | `false` | in `enforce`, a mutation must be a `POST` of `application/json` or `application/graphql`; one sent by `GET` is refused with 405 and one in any other type with 415, each with a line. `true` lets them through (the role still counts). See "A page on another site" below |
 | `DAGSTER_ACCESS_GATE_MAX_REQUEST_BODY` | `1048576` | the most of a request body that is taken in (bytes). A larger one is refused with 413 and a line (`unreadable`, `body_too_large`), in `audit-only` too |
 | `DAGSTER_ACCESS_GATE_REQUEST_BODY_TIMEOUT` | `30` | seconds that a body may take to arrive; 408 and a line (`body_timeout`) after that. It does not limit the answer of the webserver, so a slow launch is not cut |
 
@@ -450,6 +451,7 @@ joined to its launch by `run:<id>`, and its config is in the record.
 - **Secrets:** a run config and an error message are recorded whole, as Dagster itself stores and shows them.
   Do not write a password in a run config (use Dagster's `EnvVar`). The lines hold email addresses: decide who
   can read them and how long they are kept.
+- **A page on another site:** the webserver runs a mutation sent by `GET`, and one sent by a `POST` of `text/plain` (tried on 1.13.31). A page on another site can make a browser send those with no preflight, with the cookies of the login in front of the gate. In `enforce` the gate refuses them (405 and 415, a line each) and takes only `application/json` and `application/graphql`, which a browser must ask about first. It compares the whole type: Dagster takes `text/plain; x=application/json` for JSON, and a browser takes it for `text/plain`. `audit-only` refuses nothing. The REST posts (`/report_asset_*`) are not covered: a client of those may send no type at all. Another defense, a check of `Origin` or `Sec-Fetch-Site`, is not built.
 - **The gate is in the path:** when it is down, the UI is down.
 - **A WebSocket** is checked when it is opened, not again while it lives.
 - **Roles are only as good as the table.** Where Dagster+ says nothing the role is a guess (see "Roles"), and the groups come from the token: whoever can change them at the identity provider can change the roles.
