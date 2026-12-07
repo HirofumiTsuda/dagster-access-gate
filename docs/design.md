@@ -230,6 +230,7 @@ and app roles are the better source for roles (**unverified** that they have no 
 - **WebSocket:** the webserver speaks the legacy `graphql-ws` subprotocol only. A mutation sent over it
   is **not executed** on Dagster 1.13.31 (`The subscription field '…' is not defined`; tried against an
   empty workspace). This rests on graphql-core's behaviour, so an integration test has to watch it.
+  Tried again on 2026-12-07, with a client: `terminateRun` over `graphql-ws` got an `error` frame with that message, and nothing ran.
   The identity is checked when the connection is opened. **open:** the longest life of a connection
   (the authentication of an ALB expires), and the idle timeout of the load balancer.
 - In the WebSocket protocol the name of the operation is `operation_name`, not `operationName` as over
@@ -390,6 +391,8 @@ writes the run id (or the backfill id) into the same line, to be joined with the
   sends `Accept-Encoding: identity` to the webserver, so that a response is not compressed and can be read;
   the webserver and the gate are on the loopback, so nothing is lost. The sources of Dagster (main,
   2026-12-01) have no compression middleware for GraphQL (only the debug-file download is gzipped);
+  tried on 2026-12-07 on 1.13.31 (an introspection answer of 134 KB, asked with `Accept-Encoding` `gzip`, `identity` and
+  `gzip, deflate, br, zstd`): never compressed, no `Content-Encoding`, the same length each time;
   an integration test checks that on each supported version, and a response that is compressed anyway is
   recorded as `unreadable`, not decoded. A response that arrives in chunks is buffered up to the limit.
   (decided 2026-12-01)
