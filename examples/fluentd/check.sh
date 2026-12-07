@@ -85,8 +85,10 @@ docker run -d --name fluentd-docker -p 127.0.0.1:24224:24224 \
   -v "$HERE/docker.conf:/fluentd/etc/fluent.conf:ro" -v "$WORK/out-docker:/output" "$FLUENTD" >/dev/null || fail "fluentd did not start"
 # Not "the port answers": Docker opens a published port before the process in the container listens on it, and a line
 # that the log driver sends in that time is lost. Wait for what fluentd itself says.
-for _ in $(seq 1 40); do docker logs fluentd-docker 2>&1 | grep -q 'fluentd worker is now running' && break; sleep 1; done
-docker logs fluentd-docker 2>&1 | grep -q 'fluentd worker is now running' || fail "fluentd did not come up"
+# The logs go to a variable first: `docker logs | grep -q` can die of SIGPIPE when grep stops at the first match, which pipefail takes for a failure.
+running() { local logs; logs=$(docker logs fluentd-docker 2>&1) || true; grep -q 'fluentd worker is now running' <<<"$logs"; }
+for _ in $(seq 1 40); do running && break; sleep 1; done
+running || fail "fluentd did not come up"
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/private.pem"
 openssl ec -in "$WORK/private.pem" -pubout -out "$WORK/public.pem" 2>/dev/null; chmod 644 "$WORK/public.pem"
 docker run -d --name gate-fluentd -p 127.0.0.1:18081:8080 \

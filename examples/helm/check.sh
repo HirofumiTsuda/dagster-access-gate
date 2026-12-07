@@ -77,7 +77,9 @@ for attempt in 1 2 3 4 5; do
   echo "crictl pull of fluentd failed (attempt $attempt of 5): $(tail -n 1 "$WORK/crictl.out" | cut -c1-200)" >&2
   sleep $((attempt * 10))
 done
-docker exec "$node" crictl images 2>/dev/null | grep -q 'fluent/fluentd' || fail "the image of fluentd is not on the node: $(tail -n 2 "$WORK/crictl.out" | tr '\n' ' ' | cut -c1-300)"
+# Not `crictl images | grep -q`: grep stops at the first match, the writer can then die of SIGPIPE, and pipefail takes that for a failure.
+images=$(docker exec "$node" crictl images 2>/dev/null || true)
+grep -q 'fluent/fluentd' <<<"$images" || fail "the image of fluentd is not on the node: $(tail -n 2 "$WORK/crictl.out" | tr '\n' ' ' | cut -c1-300)"
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/private.pem"
 openssl ec -in "$WORK/private.pem" -pubout -out "$WORK/public.pem" 2>/dev/null
 kubectl create secret generic gate-keys --from-file=public.pem="$WORK/public.pem" >/dev/null
