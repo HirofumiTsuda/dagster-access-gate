@@ -30,6 +30,7 @@ PORT_VARIABLE: Final = "DAGSTER_ACCESS_GATE_PORT"
 RECORD_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_RECORD_RUN_CONFIG"
 MAX_RUN_CONFIG_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_RUN_CONFIG"
 MAX_RESPONSE_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_RESPONSE"
+ALLOW_SIMPLE_MUTATIONS_VARIABLE: Final = "DAGSTER_ACCESS_GATE_ALLOW_SIMPLE_MUTATIONS"
 MAX_REQUEST_BODY_VARIABLE: Final = "DAGSTER_ACCESS_GATE_MAX_REQUEST_BODY"
 REQUEST_BODY_TIMEOUT_VARIABLE: Final = "DAGSTER_ACCESS_GATE_REQUEST_BODY_TIMEOUT"
 
@@ -51,6 +52,7 @@ class Settings:
     max_response: int = MAX_RESPONSE
     max_request_body: int = MAX_REQUEST_BODY
     body_timeout: float = BODY_TIMEOUT
+    allow_simple_mutations: bool = False
     mode: Mode = Mode.AUDIT_ONLY
     roles: RoleMap = field(default_factory=RoleMap)
 
@@ -63,6 +65,7 @@ class Settings:
             max_response=self.max_response,
             max_request_body=self.max_request_body,
             body_timeout=self.body_timeout,
+            allow_simple_mutations=self.allow_simple_mutations,
         )
 
     @classmethod
@@ -79,7 +82,16 @@ class Settings:
             identity=identity,
             mode=mode,
             roles=roles,
-            record_run_config=_yes_or_no(environ.get(RECORD_RUN_CONFIG_VARIABLE)),
+            record_run_config=_yes_or_no(
+                environ.get(RECORD_RUN_CONFIG_VARIABLE),
+                RECORD_RUN_CONFIG_VARIABLE,
+                True,
+            ),
+            allow_simple_mutations=_yes_or_no(
+                environ.get(ALLOW_SIMPLE_MUTATIONS_VARIABLE),
+                ALLOW_SIMPLE_MUTATIONS_VARIABLE,
+                False,
+            ),
             max_run_config=_positive(
                 environ.get(MAX_RUN_CONFIG_VARIABLE),
                 MAX_RUN_CONFIG_VARIABLE,
@@ -142,17 +154,15 @@ def _service_link_hint(value: str) -> str:
     )
 
 
-def _yes_or_no(value: str | None) -> bool:
+def _yes_or_no(value: str | None, variable: str, default: bool) -> bool:
     if value is None:
-        return True
+        return default
     word = value.strip().lower()
     if word in TRUE_WORDS:
         return True
     if word in FALSE_WORDS:
         return False
-    raise SettingsError(
-        f"{RECORD_RUN_CONFIG_VARIABLE} must be true or false, got {value!r}"
-    )
+    raise SettingsError(f"{variable} must be true or false, got {value!r}")
 
 
 def _positive(value: str | None, variable: str, default: int) -> int:

@@ -36,6 +36,7 @@ class Reason(StrEnum):
     INTERNAL_ERROR = "internal_error"
     BODY_TOO_LARGE = "body_too_large"
     BODY_TIMEOUT = "body_timeout"
+    SIMPLE_REQUEST = "simple_request"
 
 
 @dataclass(frozen=True)

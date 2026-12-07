@@ -474,3 +474,21 @@ def test_a_time_for_the_body_that_is_not_a_positive_number_of_seconds_is_refused
         Settings.from_environ(
             jwt_of() | {"DAGSTER_ACCESS_GATE_REQUEST_BODY_TIMEOUT": value}
         )
+
+
+def test_a_mutation_that_needs_no_preflight_is_refused_unless_the_setting_says_so() -> (
+    None
+):
+    assert Settings.from_environ(jwt_of()).allow_simple_mutations is False
+    on = Settings.from_environ(
+        jwt_of() | {"DAGSTER_ACCESS_GATE_ALLOW_SIMPLE_MUTATIONS": "true"}
+    )
+    assert on.allow_simple_mutations is True
+
+
+@pytest.mark.parametrize("value", ["", "maybe", "2"])
+def test_the_setting_for_simple_mutations_must_be_true_or_false(value: str) -> None:
+    with pytest.raises(SettingsError, match="ALLOW_SIMPLE_MUTATIONS"):
+        Settings.from_environ(
+            jwt_of() | {"DAGSTER_ACCESS_GATE_ALLOW_SIMPLE_MUTATIONS": value}
+        )

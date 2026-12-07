@@ -60,6 +60,13 @@ expect "launcher launches" 200 "$(graphql launcher "$LAUNCH")"
 grep -q LaunchRunSuccess /tmp/gate-body || fail "the launch did not succeed: $(head -c 300 /tmp/gate-body)"
 expect "launcher cannot reload the workspace" 403 "$(graphql launcher "$RELOAD")"
 expect "editor reloads the workspace" 200 "$(graphql editor "$RELOAD")"
+# A page on another site can make a browser send these with no preflight, and Dagster runs them (tried on 1.13.31).
+simple() { # method, content type: the mutation in the URL, as a role that is allowed to run it
+  curl -s -o /tmp/gate-body -w '%{http_code}' -G -X "$1" -H "Authorization: Bearer $(token editor)" -H "Content-Type: $2" \
+    --data-urlencode "query=$RELOAD" "$GATE/graphql"
+}
+expect "a mutation sent by GET is refused, even for an editor" 405 "$(simple GET text/plain)"
+expect "a mutation in a POST of text/plain is refused, even for an editor" 415 "$(simple POST text/plain)"
 
 # 4. the lines
 sleep 1

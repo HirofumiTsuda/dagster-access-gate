@@ -37,7 +37,12 @@ def gate(role: Role, audit: ListAuditLog | None = None) -> Any:
         unused_url(),
         audit=audit or ListAuditLog(),
         authenticator=FixedAuthenticator(USER),
-        policy=Policy(mode=Mode.ENFORCE, roles=RoleMap(users={USER.subject: role})),
+        # The way a mutation is sent is refused on its own (test_simple_requests.py); these tests are about the role, whatever the way.
+        policy=Policy(
+            mode=Mode.ENFORCE,
+            roles=RoleMap(users={USER.subject: role}),
+            allow_simple_mutations=True,
+        ),
     )
 
 
