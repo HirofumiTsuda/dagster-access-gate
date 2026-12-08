@@ -34,7 +34,10 @@ gql() { curl -s -H "Authorization: Bearer $(token $1)" -H 'Content-Type: applica
 # (comment, command). Each command is shown as typed, and run for real.
 SCENES = [
     ("a viewer can read", "gql viewer '{ version }'"),
-    ("...but cannot reload the workspace", "gql viewer 'mutation { reloadWorkspace { __typename } }'"),
+    (
+        "...but cannot reload the workspace",
+        "gql viewer 'mutation { reloadWorkspace { __typename } }'",
+    ),
     ("an editor can", "gql editor 'mutation { reloadWorkspace { __typename } }'"),
     ("no token, no entry", "curl -s -o /dev/null -w '%{http_code}\\n' $GATE/graphql"),
     (
@@ -45,7 +48,9 @@ SCENES = [
 
 COLS, ROWS = 108, 17
 FONT_SIZE = 14
-FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", FONT_SIZE)
+FONT = ImageFont.truetype(
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", FONT_SIZE
+)
 CELL_W = round(FONT.getlength("M"))
 CELL_H = FONT_SIZE + 6
 PAD = 16
@@ -56,7 +61,11 @@ GREEN, RED, BLUE = (126, 211, 140), (240, 113, 120), (130, 170, 255)
 
 
 def colour(line: str) -> tuple[int, int, int]:
-    if line.startswith(("Forbidden", "401")) or '"event_type":"refused"' in line or '"unauthenticated"' in line:
+    if (
+        line.startswith(("Forbidden", "401"))
+        or '"event_type":"refused"' in line
+        or '"unauthenticated"' in line
+    ):
         return RED
     if '"event_type":"mutation"' in line or line.startswith('{"data"'):
         return GREEN
@@ -73,13 +82,19 @@ def render(lines: list[tuple[str, tuple[int, int, int]]]) -> Image.Image:
 
 def run(command: str) -> list[str]:
     done = subprocess.run(
-        ["bash", "-c", PRELUDE + command], cwd=COMPOSE_DIR, capture_output=True, text=True, check=True
+        ["bash", "-c", PRELUDE + command],
+        cwd=COMPOSE_DIR,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return done.stdout.rstrip("\n").splitlines()
 
 
 def compose(*args: str) -> None:
-    subprocess.run(["docker", "compose", *args], cwd=COMPOSE_DIR, check=True, capture_output=True)
+    subprocess.run(
+        ["docker", "compose", *args], cwd=COMPOSE_DIR, check=True, capture_output=True
+    )
 
 
 def main() -> None:
@@ -120,7 +135,13 @@ def record() -> None:
     durations[-1] = 5000
 
     frames[0].save(
-        OUT, save_all=True, append_images=frames[1:], duration=durations, loop=0, optimize=True, disposal=1
+        OUT,
+        save_all=True,
+        append_images=frames[1:],
+        duration=durations,
+        loop=0,
+        optimize=True,
+        disposal=1,
     )
     print(f"{OUT}: {OUT.stat().st_size / 1024:.0f} KiB, {len(frames)} frames, {W}x{H}")
 
