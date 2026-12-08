@@ -8,8 +8,8 @@ This is a **check, not a deployment**: it costs money while it runs (about $3 a 
 load balancer, Fargate and public IPv4 addresses), it uses a self-signed certificate (the browser warns), and there is no
 NAT gateway. **Run `terraform destroy` when you are done.**
 
-> The `alb` source is newer than the published `0.1.0` image, so this example builds the gate from this repository
-> into an ECR repository instead of using the published image. Once a release has it, the image can be the published one.
+> The `alb` source is not in the `0.1.0` image (it is in 0.2.0 and later). This example builds the gate from the checkout you
+> have, into an ECR repository, so it works with whatever you are trying; the published image can be used instead from 0.2.0 on.
 
 ## What it makes
 
