@@ -16,6 +16,7 @@ and stops it afterwards. Needs Docker, curl and jq.
 from __future__ import annotations
 
 import subprocess
+import textwrap
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -27,13 +28,9 @@ OUT = HERE / "demo.gif"
 PRELUDE = r"""
 GATE=http://127.0.0.1:8080
 token() { curl -s http://127.0.0.1:9000/token/$1; }
-gql() { curl -s -H "Authorization: Bearer $(token $1)" -H 'Content-Type: application/json' \
-          -d "{\"query\": \"$2\"}" $GATE/graphql; echo; }
-record() { docker compose logs --no-log-prefix gate | grep '^{'; }
-launch() { # launch the job of the example as the user $1
-  q='mutation { launchRun(executionParams: {selector: {repositoryLocationName: "job.py", repositoryName: "__repository__", jobName: "hello_job"}, runConfigData: {}}) { __typename ... on LaunchRunSuccess { run { runId } } } }'
+gql() { # the user $1 sends the GraphQL document $2
   curl -s -H "Authorization: Bearer $(token $1)" -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"query": sys.argv[1]}))' "$q")" $GATE/graphql | jq -c .data.launchRun.run; }
+    -d "$(jq -n --arg q "$2" '{query: $q}')" $GATE/graphql; echo; }
 """
 
 # (comment, command). Each command is shown as typed, and run for real.
@@ -45,10 +42,20 @@ SCENES = [
     ),
     ("an editor can", "gql editor 'mutation { reloadWorkspace { __typename } }'"),
     ("no token, no entry", "curl -s -o /dev/null -w '%{http_code}\\n' $GATE/graphql"),
-    ("a launcher starts a run of hello_job", "launch launcher"),
     (
-        "who did it, to what, and the run it made: one line of the record (`record`: the lines of the gate)",
-        "record | jq 'select(.operation==\"launchRun\") | {sub,role,operation,outcome,targets}'",
+        "a launcher starts a run of hello_job",
+        (
+            'gql launcher \'mutation { launchRun(executionParams: {selector: {repositoryLocationName: "job.py",'
+            ' repositoryName: "__repository__", jobName: "hello_job"}, runConfigData: {}})'
+            " { __typename ... on LaunchRunSuccess { run { runId } } } }' | jq -c .data.launchRun.run"
+        ),
+    ),
+    (
+        "who did it, to what, and the run it made: one line of the record",
+        (
+            "docker compose logs --no-log-prefix gate | grep '^{' |"
+            " jq 'select(.operation==\"launchRun\") | {sub,role,operation,outcome,targets}'"
+        ),
     ),
 ]
 
@@ -126,13 +133,24 @@ def record() -> None:
         output = run(command)
         lines.append((f"# {comment}", DIM))
         snap(500)
-        for n in range(0, len(command) + 1, 3):
-            shown = command[:n] + ("_" if n < len(command) else "")
-            snap_line = ("$ " + shown, BLUE)
-            lines.append(snap_line)
+        wrapped = textwrap.wrap(
+            command, COLS - 4, break_long_words=False, break_on_hyphens=False
+        )
+        prompted = [("$ " if k == 0 else "  ") + row for k, row in enumerate(wrapped)]
+        total = sum(len(row) for row in wrapped)
+        for n in range(0, total + 1, 4):
+            left, partial = n, []
+            for k, row in enumerate(wrapped):
+                part = row[:left]
+                left -= len(part)
+                partial.append(("$ " if k == 0 else "  ") + part)
+                if left <= 0:
+                    break
+            partial[-1] += "_" if n < total else ""
+            lines.extend((row, BLUE) for row in partial)
             snap(45)
-            lines.pop()
-        lines.append(("$ " + command, BLUE))
+            del lines[len(lines) - len(partial) :]
+        lines.extend((row, BLUE) for row in prompted)
         snap(500)
         for text in output:
             lines.append((text, colour(text)))
