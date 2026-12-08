@@ -392,7 +392,8 @@ do. Open an issue with the name of the mutation and the role that you expected. 
 
 The gate writes each line to its standard output and nothing else: it keeps no file and sends no line anywhere. How the lines
 get to the place where you search them is for you to choose, and anything that reads the logs of containers will do.
-[`examples/fluentd`](examples/fluentd/README.md) has two [Fluentd](https://www.fluentd.org/) configurations:
+[`examples/fluentd`](examples/fluentd/README.md) has two [Fluentd](https://www.fluentd.org/) configurations
+(and [`examples/fluent-bit`](examples/fluent-bit/README.md) the same two for [Fluent Bit](https://fluentbit.io/), checked the same way):
 
 - **Kubernetes** (`kubernetes.conf`): Fluentd on each node reads the log files of the containers of the gate, takes only the
   standard output, drops the wrapper that the container runtime writes around each line, and writes the line as the gate wrote it.
@@ -491,7 +492,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] An example for Docker Compose, with a real Dagster, run in CI ([`examples/compose`](examples/compose/README.md))
 - [x] A published image: GHCR, `amd64` and `arm64`, signed, from a tag (`docker-publish.yml`, with a dry run that publishes nothing)
 - [x] The image is scanned with Trivy before a tag and every week (`image-scan.yml`)
-- [x] How to collect the lines: Fluentd configurations for Kubernetes and for the Docker log driver, checked against the real lines ([`examples/fluentd`](examples/fluentd/README.md))
+- [x] How to collect the lines: Fluentd and Fluent Bit configurations for Kubernetes and for the Docker log driver, checked against the real lines ([`examples/fluentd`](examples/fluentd/README.md), [`examples/fluent-bit`](examples/fluent-bit/README.md))
 - [x] An example for Kubernetes with the official Dagster chart, in two forms (in front of the Service, or in the pod of the webserver), with Fluentd on the nodes, run on kind in CI every week ([`examples/helm`](examples/helm/README.md))
 - [ ] Cognito tried with a real user pool ([#53](https://github.com/HirofumiTsuda/dagster-access-gate/issues/53))
 - [ ] An example for Amazon ECS ([#55](https://github.com/HirofumiTsuda/dagster-access-gate/issues/55))

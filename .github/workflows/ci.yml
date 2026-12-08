@@ -65,6 +65,18 @@ jobs:
 
       - run: examples/fluentd/check.sh
 
+  # The same check for the Fluent Bit configurations of examples/fluent-bit.
+  fluent-bit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - run: uv sync --locked --group dev
+
+      - run: examples/fluent-bit/check.sh
+
   lint:
     runs-on: ubuntu-latest
     steps:

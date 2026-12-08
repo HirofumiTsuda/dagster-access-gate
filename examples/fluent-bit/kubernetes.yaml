@@ -1,0 +1,56 @@
+# Fluent Bit on a node of Kubernetes: reads the log files of the containers of the gate, takes the line of the gate out
+# of the wrapper that the container runtime writes around it, and writes it as the gate wrote it.
+#
+# What the runtime writes for one line of the standard output of a container (CRI, as containerd and CRI-O do):
+#   2026-12-06T10:00:00.123456789+00:00 stdout F {"schema_version":1,"event_type":"mutation", ...}
+# stdout or stderr, F for a whole line (P for a part of a long one: a line of the gate is 12 KB at the most, under the
+# limit of the runtime), and then the line. The audit lines are the standard output; what the gate says on stderr is
+# its own log, and is not an audit line.
+
+parsers:
+  # the wrapper of the runtime
+  - name: cri_wrapper
+    format: regex
+    regex: '^(?<time>[^ ]+) (?<stream>stdout|stderr) (?<logtag>[FP]) (?<log>.*)$'
+    time_key: time
+    time_format: '%Y-%m-%dT%H:%M:%S.%L%z'
+  # the line of the gate. It has a `time` of its own, in the record: time_keep keeps it.
+  - name: gate_line
+    format: json
+    time_key: time
+    time_format: '%Y-%m-%dT%H:%M:%S.%LZ'
+    time_keep: on
+
+pipeline:
+  inputs:
+    - name: tail
+      # The pod of the gate, when it is a Deployment of its own (dagster-access-gate-<hash>-<id>_<namespace>_gate-<id>.log).
+      # As a container of the pod of the webserver, the file is <pod>_<namespace>_gate-<id>.log: use  /var/log/containers/*_gate-*.log
+      path: /var/log/containers/*dagster-access-gate*.log
+      db: /var/log/flb_dagster_access_gate.db
+      tag: audit.dagster
+      read_from_head: true
+      parser: cri_wrapper
+
+  filters:
+    # Only the standard output, and only whole lines.
+    - name: grep
+      match: audit.dagster
+      regex: stream ^stdout$
+    - name: grep
+      match: audit.dagster
+      regex: logtag ^F$
+    # The line of the gate is JSON: its fields become the fields of the record, and the wrapper is dropped.
+    - name: parser
+      match: audit.dagster
+      key_name: log
+      parser: gate_line
+      reserve_data: off
+
+  outputs:
+    # Here: a file, one JSON line each, for DuckDB. Put your own output in its place (see README.md of this directory).
+    - name: file
+      match: audit.dagster
+      path: /output
+      file: audit.log
+      format: plain
