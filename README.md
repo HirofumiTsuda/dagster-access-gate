@@ -18,7 +18,7 @@ to the webserver (in the same pod or task), or as a Deployment of its own. It do
 It adds an **audit log** and **role-based access control (RBAC)** to Dagster OSS, with the user taken from the login you already
 have (SSO, OIDC): any login that puts a signed JWT in a header.
 
-![A viewer is refused a reload, an editor is let through, and each request is one line in the record](docs/demo/demo.gif)
+![A viewer is refused a reload, an editor is let through, and a launcher starts a run that the record names](docs/demo/demo.gif)
 
 The [Compose example](examples/compose/README.md) above, run for real: the output is what the gate answered. The
 [steps to make it again](docs/demo/README.md) are in the repo.

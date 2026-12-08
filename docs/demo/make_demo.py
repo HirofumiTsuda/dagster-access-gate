@@ -29,6 +29,11 @@ GATE=http://127.0.0.1:8080
 token() { curl -s http://127.0.0.1:9000/token/$1; }
 gql() { curl -s -H "Authorization: Bearer $(token $1)" -H 'Content-Type: application/json' \
           -d "{\"query\": \"$2\"}" $GATE/graphql; echo; }
+record() { docker compose logs --no-log-prefix gate | grep '^{'; }
+launch() { # launch the job of the example as the user $1
+  q='mutation { launchRun(executionParams: {selector: {repositoryLocationName: "job.py", repositoryName: "__repository__", jobName: "hello_job"}, runConfigData: {}}) { __typename ... on LaunchRunSuccess { run { runId } } } }'
+  curl -s -H "Authorization: Bearer $(token $1)" -H 'Content-Type: application/json' \
+    -d "$(python3 -c 'import json,sys; print(json.dumps({"query": sys.argv[1]}))' "$q")" $GATE/graphql | jq -c .data.launchRun.run; }
 """
 
 # (comment, command). Each command is shown as typed, and run for real.
@@ -40,13 +45,14 @@ SCENES = [
     ),
     ("an editor can", "gql editor 'mutation { reloadWorkspace { __typename } }'"),
     ("no token, no entry", "curl -s -o /dev/null -w '%{http_code}\\n' $GATE/graphql"),
+    ("a launcher starts a run of hello_job", "launch launcher"),
     (
-        "every one of them is on the record",
-        "docker compose logs --no-log-prefix gate | grep '^{' | jq -c '{event_type,sub,role,operation}'",
+        "who did it, to what, and the run it made: one line of the record (`record`: the lines of the gate)",
+        "record | jq 'select(.operation==\"launchRun\") | {sub,role,operation,outcome,targets}'",
     ),
 ]
 
-COLS, ROWS = 108, 17
+COLS, ROWS = 108, 19
 FONT_SIZE = 14
 FONT = ImageFont.truetype(
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", FONT_SIZE
