@@ -1,7 +1,7 @@
 # Design: dagster-access-gate
 
 Status: 2026-12-07. The audit path, `enforce`, the image and the examples are built and were tried against a real
-`dagster-webserver` 1.13.31. The `alb` source is built from the AWS documentation and **not tried on a real ALB**.
+`dagster-webserver` 1.13.31. The `alb` source was tried once on a real ALB with Cognito (2026-12-08, `examples/aws-ecs`), with roles by email; groups and other providers are not tried.
 Where a section says "built", it was tried; the rest is the design that the stories follow.
 Items marked **open** are not decided. Items marked **unverified** are what is believed but was not tried.
 
@@ -155,7 +155,7 @@ Rules, for every source:
   the public key is at `https://public-keys.auth.elb.<region>.amazonaws.com/<kid>`; the unsigned legacy
   headers (`x-amzn-oidc-accesstoken`, `x-amzn-oidc-identity`) are not used; the encoding has padding.
   The target's security group should accept the load balancer only.
-  **Built** (#5), from the documentation only: AWS Emulator does not do the code exchange or forward `x-amzn-oidc-data`. The `signer` and the shape of the `kid` are checked before the key is fetched;
+  **Built** (#5) from the documentation, then **tried on a real ALB with `authenticate-cognito`** (2026-12-08, `ap-southeast-2`, ECS Fargate, `examples/aws-ecs`): the signature and the `signer` were accepted, `sub` and `email` were in the lines, a VIEWER was refused and an EDITOR was let through. Which of the header or the payload carried `exp` was not looked at. AWS Emulator does not do the code exchange or forward `x-amzn-oidc-data`. The `signer` and the shape of the `kid` are checked before the key is fetched;
   keys are cached per `kid` (1 h, kept if a refresh fails), a `kid` that is not known is not asked again for 30 s, and at most 10 fetches a minute are made. `exp` is read from the header **and** the payload (not verified which a real ALB uses;
   the documentation says header): one is required, the earlier counts. Settings: `DAGSTER_ACCESS_GATE_IDENTITY=alb`, `..._ALB_ARN`; the `JWT_*` keys, issuers and audiences are refused with it.
 - The log has the verified `sub` **and** the id of the configured claim (for Entra ID, `oid`: its `sub`

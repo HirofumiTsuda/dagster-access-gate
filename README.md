@@ -26,7 +26,7 @@ The [Compose example](examples/compose/README.md) above, run for real: the outpu
 | | What you get | State |
 |---|---|---|
 | **Audit log** | One JSON line for each mutation: who, what, on which job, run, schedule or asset, with what config, and how it ended, including the id of the run that a launch made. You can search it with DuckDB or Athena. | works |
-| **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; **not yet tried with a real login**; the AWS ALB source is built from the documentation, not tried on a real ALB |
+| **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; the AWS ALB source was tried once on a real ALB with Cognito (2026-12-08; see [Behind an ALB](#behind-an-aws-alb)); **no other real login is tried** |
 | **Role-based access control** | Refuse a request when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | works (`enforce`); tried against a real `dagster-webserver` 1.13.31 with a mock issuer; **the roles that Dagster+ does not state are not verified** |
 
 **Status: early (0.1.0).** The audit log and the login work, and were tried against a real
@@ -258,8 +258,11 @@ An ALB with `authenticate-oidc` or `authenticate-cognito` signs the claims of th
 before it makes a URL. The `JWT_JWKS_URL`, `..._KEY_FILE`, `..._ISSUERS`, `..._AUDIENCES`, `..._ALGORITHMS` and `..._HEADER` settings are refused with `alb`, so that none looks
 in force when it is not. The unsigned `x-amzn-oidc-accesstoken` and `x-amzn-oidc-identity` are never used and are not passed on. GovCloud and China regions are not supported.
 
-**Not tried on a real ALB.** The format is from the AWS documentation and the tests sign tokens in that form, with the padding; AWS Emulator does not forward the header,
-so it could not be tried there. One thing is open: the documentation puts `exp` in the header of the token and some implementations read it from the payload, so the gate
+**Tried once on a real ALB (2026-12-08).** An ALB with `authenticate-cognito` in `ap-southeast-2`, a Cognito user pool with two users, the gate and a
+`dagster-webserver` 1.13.31 in one ECS (Fargate) task, behind a self-signed certificate ([`examples/aws-ecs`](examples/aws-ecs)). The gate verified the signature
+and the `signer` of `x-amzn-oidc-data`, took the user from `email` (roles were set with `..._ROLES_USERS`), refused a reload of a code location for a VIEWER (403, a `refused` line with
+the `sub` and the `email`) and let an EDITOR do it (a `mutation` line). **Not tried:** groups (Cognito's UserInfo does not return `cognito:groups`, so roles by group did not
+work there; this was not tried), `authenticate-oidc` with another provider, a machine client, a second region. The `alb` source is **not in the 0.1.0 image**: build the image from `main` until the next release. One thing is open: the documentation puts `exp` in the header of the token and some implementations read it from the payload, so the gate
 reads both, requires one, and uses the earlier ([#5](https://github.com/HirofumiTsuda/dagster-access-gate/issues/5)). Close the other way in: the security group of the target
 should accept the load balancer only.
 
@@ -482,7 +485,7 @@ and [`docs/design.md`](docs/design.md). The plan is in [`docs/stories.md`](docs/
 - [x] One audit line for each mutation, with what it acted on and the config of a launch, and nothing lost to a cut
 - [x] How it ended, and the id of the run that a launch made
 - [x] The user from a JWT, and a request with no verified identity is refused
-- [x] The user from an AWS ALB token (`alb`; not tried on a real ALB)
+- [x] The user from an AWS ALB token (`alb`; tried once on a real ALB with Cognito, by email only)
 - [x] **Role-based access control**: refuse a request when the role of the user is not enough, with a rehearsal in `audit-only` ([#34](https://github.com/HirofumiTsuda/dagster-access-gate/issues/34))
 - [x] A Dockerfile, built and started in CI ([#9](https://github.com/HirofumiTsuda/dagster-access-gate/issues/9))
 - [x] An example for Docker Compose, with a real Dagster, run in CI ([`examples/compose`](examples/compose/README.md))
