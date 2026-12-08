@@ -1,0 +1,41 @@
+# Fluent Bit for a container that runs with Docker's fluentd log driver (Fluent Bit speaks the same forward protocol),
+# as in a Docker Compose file:
+#
+#   logging:
+#     driver: fluentd
+#     options:
+#       fluentd-address: fluent-bit:24224
+#       tag: audit.dagster
+#
+# The driver sends {"log": "<the line>", "container_id": ..., "container_name": ..., "source": "stdout"} for each line.
+
+parsers:
+  - name: gate_line
+    format: json
+    time_key: time
+    time_format: '%Y-%m-%dT%H:%M:%S.%LZ'
+    time_keep: on
+
+pipeline:
+  inputs:
+    - name: forward
+      listen: 0.0.0.0
+      port: 24224
+
+  filters:
+    # Only the standard output (what the gate says on stderr is its own log, not an audit line).
+    - name: grep
+      match: audit.dagster
+      regex: source ^stdout$
+    - name: parser
+      match: audit.dagster
+      key_name: log
+      parser: gate_line
+      reserve_data: off
+
+  outputs:
+    - name: file
+      match: audit.dagster
+      path: /output
+      file: audit.log
+      format: plain
