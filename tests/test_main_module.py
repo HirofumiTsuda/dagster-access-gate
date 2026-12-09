@@ -8,6 +8,7 @@ def test_python_dash_m_is_the_same_as_the_command() -> None:
         [sys.executable, "-m", "dagster_access_gate"],
         env={"DAGSTER_ACCESS_GATE_UPSTREAM": "http://127.0.0.1:3000"},
         capture_output=True,
+        check=False,
         text=True,
         timeout=60,
     )
