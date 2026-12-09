@@ -1,0 +1,146 @@
+name: PyPI
+
+# A tag `vX.Y.Z` builds the package, checks it, installs it into a clean environment on the oldest
+# and the newest Python that it says it runs on, starts it, and then, after an approval, publishes it
+# to PyPI. Nothing is published without the approval of the `pypi` environment.
+#
+# The build and the smoke test also run for a pull request that touches what a release is made of,
+# so that a broken package is found before the tag.
+#
+# A manual run (workflow_dispatch) publishes to TestPyPI, as a dry run of the whole thing.
+#
+# The image is published by docker-publish.yml, for the same tag.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  pull_request:
+    paths:
+      - pyproject.toml
+      - src/**
+      - .github/workflows/pypi.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: The version and the tag agree
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          echo "pyproject.toml says $version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, pyproject.toml says $version"; exit 1; }
+          fi
+
+      - run: uv build
+
+      - name: The distributions are well formed, and hold what they should
+        run: |
+          uvx twine check --strict dist/*
+          unzip -l dist/*.whl | grep -E "dagster_access_gate/__main__\.py"
+          unzip -l dist/*.whl | grep -E "licenses/LICENSE"
+          tar -tzf dist/*.tar.gz | grep -E "/LICENSE$"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  smoke:
+    # What was built, not the checkout, installed into a clean environment and started. The
+    # gate has a command and a module (`python -m`), and both are tried.
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+        kind: [wheel, sdist]
+    steps:
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Install it into a new environment
+        run: |
+          uv venv --python ${{ matrix.python }} "$RUNNER_TEMP/venv"
+          if [ "${{ matrix.kind }}" = wheel ]; then file=$(ls dist/*.whl); else file=$(ls dist/*.tar.gz); fi
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" "$file"
+
+      - name: It is the installed package that runs
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -c "import dagster_access_gate; print(dagster_access_gate.__file__)" | tee /dev/stderr | grep -q site-packages
+
+      - name: Both ways of starting it refuse to run with no identity configured
+        run: |
+          for start in "$RUNNER_TEMP/venv/bin/dagster-access-gate" "$RUNNER_TEMP/venv/bin/python -m dagster_access_gate"; do
+            if out=$(DAGSTER_ACCESS_GATE_UPSTREAM=http://127.0.0.1:3000 $start 2>&1); then
+              echo "::error::$start started with no identity configured"; exit 1
+            fi
+            echo "$out" | grep -q "no identity is configured" || { echo "::error::$start: $out"; exit 1; }
+          done
+
+      - name: It starts, and refuses a request with no token
+        run: |
+          openssl genrsa -out "$RUNNER_TEMP/k.pem" 2048 2>/dev/null
+          openssl rsa -in "$RUNNER_TEMP/k.pem" -pubout -out "$RUNNER_TEMP/pub.pem" 2>/dev/null
+          export DAGSTER_ACCESS_GATE_UPSTREAM=http://127.0.0.1:3000 \
+                 DAGSTER_ACCESS_GATE_JWT_KEY_FILE="$RUNNER_TEMP/pub.pem" \
+                 DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://issuer.test \
+                 DAGSTER_ACCESS_GATE_JWT_AUDIENCES=gate \
+                 DAGSTER_ACCESS_GATE_HOST=127.0.0.1 DAGSTER_ACCESS_GATE_PORT=18080
+          "$RUNNER_TEMP/venv/bin/python" -m dagster_access_gate > "$RUNNER_TEMP/gate.log" 2>&1 &
+          pid=$!
+          code=000
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/graphql || true)
+            [ "$code" != 000 ] && break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          cat "$RUNNER_TEMP/gate.log"
+          [ "$code" = 401 ] || { echo "::error::expected 401 for a request with no token, got $code"; exit 1; }
+
+  testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: smoke
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    if: github.ref_type == 'tag'
+    needs: smoke
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
