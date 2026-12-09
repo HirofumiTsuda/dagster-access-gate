@@ -11,12 +11,15 @@
 
 **Know who did what in Dagster OSS, and decide who may do what.**
 
-Dagster OSS has no login and no record of who launched a run, who stopped it, or who turned a schedule on.
+Dagster OSS, the open-source and self-hosted Dagster (its web UI, `dagster-webserver`, used to be called Dagit), has no
+authentication, no access control, and no record of who launched a run, who stopped it, or who turned a schedule on. Dagster+, the paid cloud
+product, has an audit log (on the Pro plan) and roles; Dagster OSS has neither.
 `dagster-access-gate` is a small reverse proxy that you put in front of `dagster-webserver`. Run it as a container next
 to the webserver (in the same pod or task), or as a Deployment of its own. It does not change or patch Dagster.
 
-It adds an **audit log** and **role-based access control (RBAC)** to Dagster OSS, with the user taken from the login you already
-have (SSO, OIDC): any login that puts a signed JWT in a header.
+It adds **authentication** (a request with no verified identity is refused), an **audit log** and **role-based access
+control (RBAC)** to Dagster OSS. The identity comes from the SSO or OIDC login you already have: any login that puts a signed JWT
+in a header, such as oauth2-proxy, Google IAP, Cloudflare Access or an AWS ALB with Cognito. The gate has no user database and no passwords.
 
 ![A viewer is refused a reload, an editor is let through, and a launcher starts a run that the record names](docs/demo/demo.gif)
 
