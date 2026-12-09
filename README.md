@@ -6,7 +6,7 @@
 [![CodeQL](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/codeql.yml/badge.svg)](https://github.com/HirofumiTsuda/dagster-access-gate/actions/workflows/codeql.yml)
 [![Version](https://img.shields.io/github/v/tag/HirofumiTsuda/dagster-access-gate?label=version)](https://github.com/HirofumiTsuda/dagster-access-gate/tags)
 [![Image on GHCR](https://img.shields.io/badge/ghcr.io-dagster--access--gate-2496ED?logo=docker&logoColor=white)](https://github.com/HirofumiTsuda/dagster-access-gate/pkgs/container/dagster-access-gate)
-[![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20to%203.14-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![License: MIT](https://img.shields.io/github/license/HirofumiTsuda/dagster-access-gate)](LICENSE)
 
 **Know who did what in Dagster OSS, and decide who may do what.**
@@ -203,7 +203,7 @@ user, a refusal that is one JSON line on stdout, and that the gate will not star
 
 ### From source
 
-It needs Python 3.13 and [uv](https://docs.astral.sh/uv/).
+It runs on Python 3.11 to 3.14 (the tests run on all four in CI, and the image uses 3.13), and needs [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/HirofumiTsuda/dagster-access-gate.git && cd dagster-access-gate

@@ -15,7 +15,7 @@ CI (`.github/workflows/ci.yml` and the others) runs the checks on every pull req
 
 ## Setting up
 
-Python 3.13 and [uv](https://docs.astral.sh/uv/):
+Python 3.11 to 3.14 (3.13 is what `.python-version` and the image use) and [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv sync --locked --group dagster --group dev
