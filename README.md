@@ -34,6 +34,15 @@ The [Compose example](examples/compose/README.md) above, run for real: the outpu
 signed; [releases](https://github.com/HirofumiTsuda/dagster-access-gate/releases)); there is no package on PyPI yet. See
 [What is tried and what is not](#what-is-tried-and-what-is-not).
 
+## The family
+
+| Project | Does |
+| --- | --- |
+| [`dagster-otel`](https://github.com/HirofumiTsuda/dagster-otel) | Traces: a span per op/asset step, and log lines that carry the trace id, with an explicit `@traced()` decorator. |
+| [`opentelemetry-instrumentation-dagster`](https://github.com/HirofumiTsuda/opentelemetry-instrumentation-dagster) | The same traces with no `@traced()` in your code: it applies `dagster-otel` to your decorators for you. |
+| [`dagster-prometheus-exporter`](https://github.com/HirofumiTsuda/dagster-prometheus-exporter) | Metrics: run counts and durations, schedules and sensors, asset status. It polls Dagster's GraphQL API, so it needs no change to your pipeline. |
+| **dagster-access-gate** (this one) | Who did what: an audit log and role-based access control for Dagster OSS, as a reverse proxy in front of `dagster-webserver`. The user comes from your SSO login (JWT/OIDC), and Dagster is not changed. |
+
 ## Contents
 
 - [Motivation](#motivation)
