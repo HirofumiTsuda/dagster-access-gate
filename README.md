@@ -19,7 +19,8 @@ to the webserver (in the same pod or task), or as a Deployment of its own. It do
 
 It adds **authentication** (a request with no verified identity is refused), an **audit log** and **role-based access
 control (RBAC)** to Dagster OSS. The identity comes from the SSO or OIDC login you already have: any login that puts a signed JWT
-in a header, such as oauth2-proxy, Google IAP, Cloudflare Access or an AWS ALB with Cognito. The gate has no user database and no passwords.
+in a header. Only an AWS ALB with Cognito was tried on a real login; oauth2-proxy, Google IAP and Cloudflare Access send such a header too,
+but have not been tried here. The gate has no user database and no passwords.
 
 ![A viewer is refused a reload, an editor is let through, and a launcher starts a run that the record names](docs/demo/demo.gif)
 
