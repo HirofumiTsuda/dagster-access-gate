@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # The runner image brings kind, helm and kubectl; say which, so that a failure to find one is plain.
       - name: Tools
