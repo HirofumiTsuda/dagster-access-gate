@@ -1,6 +1,6 @@
 [project]
 name = "dagster-access-gate"
-version = "0.2.0"
+version = "0.3.0"
 description = "Audit log and role-based access control (RBAC) for Dagster OSS: a reverse proxy in front of dagster-webserver. The user comes from the JWT of your login; the log is JSON lines."
 readme = "README.md"
 keywords = [
