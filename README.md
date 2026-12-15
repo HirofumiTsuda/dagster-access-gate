@@ -33,8 +33,8 @@ The [Compose example](examples/compose/README.md) above, run for real: the outpu
 | **Login with the identity provider you already have** | The user comes from a signed JWT that your login sends in a header (logins such as Google IAP, Cloudflare Access or oauth2-proxy do). The gate checks it against the public keys of the issuer. It has no user database and no passwords. A request with no verified identity is refused. | works with a mock issuer; the AWS ALB source was tried once on a real ALB with Cognito (2026-12-08; see [Behind an ALB](#behind-an-aws-alb)); **no other real login is tried** |
 | **Role-based access control** | Refuse a request when the role of the user is not enough, for example: everybody can look, launchers can launch and stop runs, editors can start and stop schedules and reload a code location. Each of the 41 mutations of Dagster 1.13.31 already has its category and the role it will need in a table, and a test fails when Dagster adds one that the table does not know. | works (`enforce`); tried against a real `dagster-webserver` 1.13.31 with a mock issuer; **the roles that Dagster+ does not state are not verified** |
 
-**Status: early (0.2.0).** The audit log and the login work, and were tried against a real
-`dagster-webserver` 1.13.31 with a mock identity provider, and the `alb` source once on a real ALB with Cognito. The image is published (`ghcr.io/hirofumitsuda/dagster-access-gate:0.2.0`,
+**Status: early (0.3.0).** The audit log and the login work, and were tried against a real
+`dagster-webserver` 1.13.31 with a mock identity provider, and the `alb` source once on a real ALB with Cognito. The image is published (`ghcr.io/hirofumitsuda/dagster-access-gate:0.3.0`,
 signed; [releases](https://github.com/HirofumiTsuda/dagster-access-gate/releases)); there is no package on PyPI yet. See
 [What is tried and what is not](#what-is-tried-and-what-is-not).
 
@@ -176,7 +176,7 @@ provider with one command, and shows what each role can do and the lines it writ
 
 ### As an image
 
-The image is on GHCR, for `linux/amd64` and `linux/arm64`, with the tags `0.2.0`, `0.2` and `latest`. In production, pin the
+The image is on GHCR, for `linux/amd64` and `linux/arm64`, with the tags `0.3.0`, `0.3` and `latest`. In production, pin the
 digest, not a tag.
 
 ```bash
@@ -186,7 +186,7 @@ docker run --rm --read-only --cap-drop ALL -p 8080:8080 \
   -e DAGSTER_ACCESS_GATE_JWT_KEY_FILE=/keys/idp-public.pem \
   -e DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://idp.example.com \
   -e DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster \
-  ghcr.io/hirofumitsuda/dagster-access-gate:0.2.0
+  ghcr.io/hirofumitsuda/dagster-access-gate:0.3.0
 ```
 
 To build it yourself, `docker build -t dagster-access-gate .` and use that name in the command above.
@@ -195,7 +195,7 @@ The image is signed by the workflow that built it (keyless, with [cosign](https:
 it is the one that this repository's workflow pushed for a tag:
 
 ```bash
-cosign verify ghcr.io/hirofumitsuda/dagster-access-gate:0.2.0 \
+cosign verify ghcr.io/hirofumitsuda/dagster-access-gate:0.3.0 \
   --certificate-identity-regexp '^https://github.com/HirofumiTsuda/dagster-access-gate/.github/workflows/docker-publish.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
