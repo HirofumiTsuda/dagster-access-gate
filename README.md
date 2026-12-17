@@ -35,7 +35,7 @@ The [Compose example](examples/compose/README.md) above, run for real: the outpu
 
 **Status: early (0.3.0).** The audit log and the login work, and were tried against a real
 `dagster-webserver` 1.13.31 with a mock identity provider, and the `alb` source once on a real ALB with Cognito. The image is published (`ghcr.io/hirofumitsuda/dagster-access-gate:0.3.0`,
-signed; [releases](https://github.com/HirofumiTsuda/dagster-access-gate/releases)); there is no package on PyPI yet. See
+signed; [releases](https://github.com/HirofumiTsuda/dagster-access-gate/releases)), and so is the package on [PyPI](https://pypi.org/project/dagster-access-gate/) (`pip install dagster-access-gate`). See
 [What is tried and what is not](#what-is-tried-and-what-is-not).
 
 ## The family
@@ -167,7 +167,7 @@ The fields and the rules are in [`docs/design.md`](docs/design.md) ("What a line
 
 ## Run it
 
-From a try-out to your own cluster: the [Compose example](#try-it-with-docker-compose), [the image](#as-an-image), or [the source](#from-source).
+From a try-out to your own cluster: the [Compose example](#try-it-with-docker-compose), [the image](#as-an-image), [the package from PyPI](#from-pypi), or [the source](#from-source).
 
 ### Try it with Docker Compose
 
@@ -204,6 +204,23 @@ The image is about 85 MB (Alpine, Python 3.13, no pip), runs as user 10001 with 
 system can be read-only. It has a health check (`GET /health`). The configuration is the environment variables below.
 `scripts/check-image.sh IMAGE` is what CI runs: it starts the image read-only with no capabilities and checks `/health`, the
 user, a refusal that is one JSON line on stdout, and that the gate will not start with no identity.
+
+### From PyPI
+
+The package is on [PyPI](https://pypi.org/project/dagster-access-gate/), for Python 3.11 to 3.14. Put it in its own virtual environment, not in the one that runs Dagster, so that its dependencies cannot change Dagster's.
+
+```bash
+python -m venv /opt/gate && /opt/gate/bin/pip install dagster-access-gate==0.3.0
+
+export DAGSTER_ACCESS_GATE_UPSTREAM=http://127.0.0.1:3000          # the webserver
+export DAGSTER_ACCESS_GATE_JWT_KEY_FILE=/etc/gate/idp-public.pem   # or ..._JWKS_URL=https://idp.example.com/keys
+export DAGSTER_ACCESS_GATE_JWT_ISSUERS=https://idp.example.com
+export DAGSTER_ACCESS_GATE_JWT_AUDIENCES=dagster
+
+/opt/gate/bin/dagster-access-gate     # the same as python -m dagster_access_gate
+```
+
+It is the same gate as the image: same settings, same audit lines on stdout. Pin the version, as with the image. If you start it with no identity configured, it refuses and says what is missing.
 
 ### From source
 
